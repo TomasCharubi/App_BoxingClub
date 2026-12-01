@@ -1,0 +1,17 @@
+bin/
+out/
+build/
+dist/
+Instalador/
+build_installer/
+*.class
+*.log
+*.bmp
+*.db
+*.db-wal
+*.db-shm
+nbproject/private/
+nbactions.xml
+nb-configuration.xml
+.DS_Store
+Thumbs.db

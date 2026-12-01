@@ -1,0 +1,10 @@
+{
+    "java.configuration.updateBuildConfiguration": "automatic",
+    "java.project.sourcePaths": [
+        "App-Yguana/src",
+        "App-Yguana/test"
+    ],
+    "java.project.referencedLibraries": [
+        "App-Yguana/lib/**/*.jar"
+    ]
+}

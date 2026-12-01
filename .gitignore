@@ -1,0 +1,36 @@
+# Compiled class files and build outputs
+*.class
+/target/
+App-Yguana/bin/
+App-Yguana/out/
+App-Yguana/build/
+build/
+dist/
+
+# Installer and heavy bundles
+Instalador/
+build_installer/
+App-Yguana/Instalador/
+App-Yguana/build_installer/
+*.bmp
+*.zip
+flatlaf-demo-*.jar
+
+# Database files (SQLite + WAL/SHM)
+*.db
+*.db-wal
+*.db-shm
+
+# Logs and temporary outputs
+*.log
+err.txt
+out.txt
+
+# OS & IDE metadata
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+nbproject/private/
+nbactions.xml
+nb-configuration.xml
