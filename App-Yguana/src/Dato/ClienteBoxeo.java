@@ -137,6 +137,14 @@ public class ClienteBoxeo {
     }
 
     /**
+     * Calcula la cantidad exacta de días restantes desde hoy hasta la fecha de vencimiento.
+     * Ejemplo: 1 = vence mañana, 7 = vence en 7 días.
+     */
+    public long getDiasParaVencer() {
+        return java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), getFechaVencimiento());
+    }
+
+    /**
      * Determina el estado actual de la cuota mensual del cliente respecto a la fecha de hoy:
      * - "VENCIDO": si la fecha actual superó la fecha a vencer.
      * - "POR VENCER": si faltan 5 días o menos para el vencimiento.

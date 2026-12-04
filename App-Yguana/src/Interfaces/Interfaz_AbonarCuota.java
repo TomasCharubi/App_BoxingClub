@@ -489,14 +489,16 @@ public class Interfaz_AbonarCuota extends JFrame {
                 case "POR VENCER" -> "#FFC32D";
                 default -> "#FF5555";
             };
+            LocalDate hoy = LocalDate.now();
             LocalDate nuevoVenc = BaseDatosYguana.calcularNuevoVencimiento(c);
             lblDeteccion.setText("<html><div style='text-align:center;'>"
                     + "<span style='color:#91E119; font-weight:bold;'>✔ Cliente detectado:</span> "
                     + "<span style='color:#FFFFFF; font-weight:bold;'>" + c.getNombreCompleto()
                     + " (DNI " + c.getDni() + ")</span><br>"
-                    + "<span style='color:#D0D6D0;'>Vencimiento actual: <b>" + c.getFechaVencimientoFormateada()
+                    + "<span style='color:#D0D6D0;'>Vencimiento anterior: <b>" + c.getFechaVencimientoFormateada()
                     + "</b> (<span style='color:" + colorEstHex + "; font-weight:bold;'>" + estadoActual
-                    + "</span>) &nbsp;➔&nbsp; Nuevo vencimiento (+1 mes): "
+                    + "</span>) &nbsp;|&nbsp; Pago hoy <b>" + hoy.format(FMT_FECHA)
+                    + "</b> &nbsp;➔&nbsp; Vence: "
                     + "<span style='color:#91E119; font-weight:bold;'>" + nuevoVenc.format(FMT_FECHA)
                     + " (AL DÍA)</span></span>"
                     + "</div></html>");
@@ -629,11 +631,12 @@ public class Interfaz_AbonarCuota extends JFrame {
 
             ClienteBoxeo actualizado = BaseDatosYguana.acreditarPagoCuotaMensual(previo.getDni());
 
+            String hoyFmt = LocalDate.now().format(FMT_FECHA);
             DialogoUtil.exito(this,
                     "¡Pago mensual acreditado con éxito!\n"
                             + "• Cliente: " + actualizado.getNombreCompleto() + " (DNI: " + actualizado.getDni() + ")\n"
-                            + "• Vencimiento anterior: " + vencAnterior + " (" + estadoAnterior + ")\n"
-                            + "• Nuevo vencimiento (+1 mes): " + actualizado.getFechaVencimientoFormateada()
+                            + "• Fecha de pago: " + hoyFmt + " (vencimiento anterior: " + vencAnterior + " - " + estadoAnterior + ")\n"
+                            + "• Nuevo vencimiento (1 mes desde el pago): " + actualizado.getFechaVencimientoFormateada()
                             + " (" + actualizado.getEstadoCuota() + ")",
                     "Cuota Acreditada");
 

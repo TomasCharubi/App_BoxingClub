@@ -121,7 +121,8 @@ public class interfaz_administrador extends JFrame {
         // 3. INFORME RÁPIDO (Naranja translúcido)
         btnInformeRapido = crearBotonSensor(new Color(255, 140, 0, 100));
         btnInformeRapido.addActionListener(e -> {
-            System.out.println("Click en Informe Rápido");
+            Interfaz_InformeRapido ventana = new Interfaz_InformeRapido(this);
+            FadeUtil.transicion(this, ventana);
         });
         panelFondo.add(btnInformeRapido);
 

@@ -325,6 +325,27 @@ public class BaseDatosYguana {
         return lista;
     }
 
+    /**
+     * Lista los clientes activos cuyas cuotas están próximas a vencer entre minDias y maxDias
+     * (por defecto 1 a 7 días), ordenados de forma ascendente (1, 2, 3... 7) para mostrar
+     * primero los vencimientos más inmediatos en el Informe Rápido.
+     */
+    public static List<ClienteBoxeo> listarClientesProximosAVencer(int minDias, int maxDias) {
+        List<ClienteBoxeo> todos = listarClientesActivos();
+        List<ClienteBoxeo> proximos = new ArrayList<>();
+        for (ClienteBoxeo c : todos) {
+            long dias = c.getDiasParaVencer();
+            if (dias >= minDias && dias <= maxDias) {
+                proximos.add(c);
+            }
+        }
+        proximos.sort(java.util.Comparator
+                .comparingLong(ClienteBoxeo::getDiasParaVencer)
+                .thenComparing(c -> normalizarComparacion(c.getApellido()))
+                .thenComparing(c -> normalizarComparacion(c.getNombre())));
+        return proximos;
+    }
+
     public static int contarClientesActivos() {
         inicializar();
         String sql = "SELECT COUNT(*) FROM clientes WHERE activo = 1";
@@ -341,19 +362,18 @@ public class BaseDatosYguana {
     }
 
     /**
-     * Calcula la nueva fecha de vencimiento al abonar 1 mes de cuota:
-     * - Si la cuota actual estaba vencida (anterior a hoy), extiende 1 mes completo desde hoy.
-     * - Si la cuota actual sigue vigente (hoy o futura), suma 1 mes sobre su fecha de vencimiento actual.
+     * Calcula la nueva fecha de vencimiento al abonar la cuota mensual:
+     * Siempre extiende exactamente 1 mes a partir del día efectivo de pago (hoy).
+     * Ejemplo: si vencía el 02 y el cliente abona el 08, el nuevo vencimiento será
+     * el 08 del mes siguiente.
      */
     public static LocalDate calcularNuevoVencimiento(ClienteBoxeo cliente) {
-        LocalDate hoy = LocalDate.now();
-        LocalDate vencActual = (cliente != null) ? cliente.getFechaVencimiento() : null;
-        LocalDate base = (vencActual == null || vencActual.isBefore(hoy)) ? hoy : vencActual;
-        return base.plusMonths(1);
+        return LocalDate.now().plusMonths(1);
     }
 
     /**
-     * Busca clientes activos cuyo apellido y/o nombre coincidan (ignorando tildes y mayúsculas).
+     * Busca clientes activos cuyo apellido y/o nombre coincidan (ignorando tildes y
+     * mayúsculas).
      */
     public static List<ClienteBoxeo> buscarClientesPorApellidoYNombre(String apellido, String nombre) {
         String apeBuscado = normalizarComparacion(apellido);
@@ -378,10 +398,12 @@ public class BaseDatosYguana {
 
     /**
      * Acredita el pago de una cuota mensual (+1 mes) a un cliente YA REGISTRADO.
-     * Actualiza la fecha de vencimiento en la tabla clientes (lo que actualiza su estado
+     * Actualiza la fecha de vencimiento en la tabla clientes (lo que actualiza su
+     * estado
      * automáticamente en Informe General) y deja constancia en pagos_cuotas.
      *
-     * @throws ClienteNoEncontradoException si el DNI no pertenece a ningún cliente registrado.
+     * @throws ClienteNoEncontradoException si el DNI no pertenece a ningún cliente
+     *                                      registrado.
      * @throws SQLException                 si ocurre un fallo de base de datos.
      */
     public static ClienteBoxeo acreditarPagoCuotaMensual(String dni)
@@ -440,7 +462,8 @@ public class BaseDatosYguana {
     }
 
     private static String normalizarComparacion(String s) {
-        if (s == null) return "";
+        if (s == null)
+            return "";
         String norm = Normalizer.normalize(s.trim().toLowerCase(), Normalizer.Form.NFD);
         return norm.replaceAll("\\p{InCombiningDiacriticalMarks}+", "").replaceAll("\\s+", " ");
     }
@@ -461,12 +484,9 @@ public class BaseDatosYguana {
         }
 
         String ultimoPagoIso = rs.getString("ultimo_pago_iso");
-        if (ultimoPagoIso != null && !ultimoPagoIso.isBlank()) {
+        if (ultimoPagoIso != null && !ultimoPagoIso.isBlank() && (isoVenc == null || isoVenc.isBlank())) {
             try {
-                LocalDate vencPorPago = LocalDate.parse(ultimoPagoIso.trim()).plusMonths(1);
-                if (vencPorPago.isAfter(fechaVenc)) {
-                    fechaVenc = vencPorPago;
-                }
+                fechaVenc = LocalDate.parse(ultimoPagoIso.trim()).plusMonths(1);
             } catch (Exception ignored) {
             }
         }
