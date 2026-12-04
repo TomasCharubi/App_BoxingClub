@@ -143,11 +143,11 @@ public class interfaz_administrador extends JFrame {
         });
         panelFondo.add(btnConfiguracion);
 
-        // 6. ESTADÍSTICAS (Rojo anaranjado translúcido) - sin función asignada aún
+        // 6. ESTADÍSTICAS (Rojo anaranjado translúcido)
         btnEstadisticas = crearBotonSensor(new Color(255, 70, 70, 100));
         btnEstadisticas.addActionListener(e -> {
-            // Sin función aún
-            System.out.println("Sensor: Estadísticas");
+            Interfaz_Estadisticas ventana = new Interfaz_Estadisticas(this);
+            FadeUtil.transicion(this, ventana);
         });
         panelFondo.add(btnEstadisticas);
 

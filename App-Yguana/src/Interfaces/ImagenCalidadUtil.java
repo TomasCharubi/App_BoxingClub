@@ -65,11 +65,23 @@ public final class ImagenCalidadUtil {
      *                      0.90 aclara moderado, 1.0 mantiene brillo original).
      */
     public static BufferedImage cargarImagenOptimizada(String nombreArchivo, double gammaClaridad) {
+        return cargarImagenOptimizada(nombreArchivo, gammaClaridad, null);
+    }
+
+    /**
+     * Igual que {@link #cargarImagenOptimizada(String, double)}, pero permite retocar la imagen
+     * original (por ejemplo, borrar datos de muestra) antes de aclararla y escalarla.
+     */
+    public static BufferedImage cargarImagenOptimizada(String nombreArchivo, double gammaClaridad,
+            java.util.function.Consumer<BufferedImage> retoque) {
         BufferedImage raw = leerBufferedImage(nombreArchivo);
         if (raw == null) {
             return null;
         }
         BufferedImage rgb = asegurarFormatoRGB(raw);
+        if (retoque != null) {
+            retoque.accept(rgb);
+        }
         if (gammaClaridad > 0.0 && Math.abs(gammaClaridad - 1.0) > 0.01) {
             return aclararSombrasYMediosTonos(rgb, gammaClaridad);
         }

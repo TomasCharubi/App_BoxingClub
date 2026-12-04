@@ -248,7 +248,7 @@ public final class DialogosConfiguracion {
         dlg.hint.setBounds(40, 270, 480, 50);
         dlg.root.add(dlg.hint);
         dlg.hint(
-                "Este valor queda guardado para uso futuro. Por ahora no se aplica a los pagos de cuotas.",
+                "Este precio se aplica al registrar nuevos clientes y al abonar cuotas.",
                 GRIS);
 
         JButton btnGuardar = boton("GUARDAR PRECIO", VERDE, new Color(15, 20, 10));

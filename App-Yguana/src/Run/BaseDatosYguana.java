@@ -390,29 +390,42 @@ public class BaseDatosYguana {
             throw new ClienteDuplicadoException(cliente.getDni());
         }
 
+        double precioVigente = obtenerPrecioCuota();
         String sql = "INSERT INTO clientes "
                 + "(dni, nombre, apellido, edad, telefono, apodo, fecha_ingreso, fecha_ingreso_iso, fecha_vencimiento_iso, activo, creado_en) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, cliente.getDni());
-            ps.setString(2, cliente.getNombre());
-            ps.setString(3, cliente.getApellido());
-            ps.setInt(4, cliente.getEdad());
-            ps.setString(5, cliente.getTelefono());
-            ps.setString(6, cliente.getApodo());
-            ps.setString(7, cliente.getFechaIngresoFormateada());
-            ps.setString(8, cliente.getFechaIngresoIso());
-            ps.setString(9, cliente.getFechaVencimientoIso());
-            ps.setInt(10, cliente.isActivo() ? 1 : 0);
-            ps.setString(11, LocalDateTime.now().format(TS_FMT));
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, cliente.getDni());
+                ps.setString(2, cliente.getNombre());
+                ps.setString(3, cliente.getApellido());
+                ps.setInt(4, cliente.getEdad());
+                ps.setString(5, cliente.getTelefono());
+                ps.setString(6, cliente.getApodo());
+                ps.setString(7, cliente.getFechaIngresoFormateada());
+                ps.setString(8, cliente.getFechaIngresoIso());
+                ps.setString(9, cliente.getFechaVencimientoIso());
+                ps.setInt(10, cliente.isActivo() ? 1 : 0);
+                ps.setString(11, LocalDateTime.now().format(TS_FMT));
 
-            ps.executeUpdate();
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                if (keys.next()) {
-                    cliente.setId(keys.getInt(1));
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        cliente.setId(keys.getInt(1));
+                    }
                 }
+
+                registrarPagoEnTransaccion(conn, cliente.getDni(), cliente.getFechaIngreso(), precioVigente,
+                        "Cuota inicial hasta " + cliente.getFechaVencimientoFormateada());
+
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
             }
         } catch (SQLException e) {
             ultimoError = e.getMessage();
@@ -470,8 +483,10 @@ public class BaseDatosYguana {
     }
 
     /**
-     * Lista los clientes activos cuyas cuotas están próximas a vencer entre minDias y maxDias
-     * (por defecto 1 a 7 días), ordenados de forma ascendente (1, 2, 3... 7) para mostrar
+     * Lista los clientes activos cuyas cuotas están próximas a vencer entre minDias
+     * y maxDias
+     * (por defecto 1 a 7 días), ordenados de forma ascendente (1, 2, 3... 7) para
+     * mostrar
      * primero los vencimientos más inmediatos en el Informe Rápido.
      */
     public static List<ClienteBoxeo> listarClientesProximosAVencer(int minDias, int maxDias) {
@@ -567,31 +582,20 @@ public class BaseDatosYguana {
 
         LocalDate hoy = LocalDate.now();
         LocalDate nuevoVencimiento = calcularNuevoVencimiento(existente);
-        String hoyFmt = hoy.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         String nuevoVencFmt = nuevoVencimiento.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
 
         String sqlUpdCliente = "UPDATE clientes SET fecha_vencimiento_iso = ? WHERE dni = ?";
-        String sqlInsPago = "INSERT INTO pagos_cuotas "
-                + "(dni_cliente, mes, anio, monto, metodo_pago, fecha_pago, fecha_pago_iso, observaciones) "
-                + "VALUES (?, ?, ?, ?, 'Efectivo', ?, ?, ?)";
+        double precioVigente = obtenerPrecioCuota();
 
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
-            try (PreparedStatement psUpd = conn.prepareStatement(sqlUpdCliente);
-                    PreparedStatement psIns = conn.prepareStatement(sqlInsPago)) {
-
+            try (PreparedStatement psUpd = conn.prepareStatement(sqlUpdCliente)) {
                 psUpd.setString(1, nuevoVencimiento.toString());
                 psUpd.setString(2, existente.getDni());
                 psUpd.executeUpdate();
 
-                psIns.setString(1, existente.getDni());
-                psIns.setInt(2, hoy.getMonthValue());
-                psIns.setInt(3, hoy.getYear());
-                psIns.setDouble(4, 0.0);
-                psIns.setString(5, hoyFmt);
-                psIns.setString(6, hoy.toString());
-                psIns.setString(7, "Cuota mensual acreditada hasta " + nuevoVencFmt);
-                psIns.executeUpdate();
+                registrarPagoEnTransaccion(conn, existente.getDni(), hoy, precioVigente,
+                        "Cuota mensual acreditada hasta " + nuevoVencFmt);
 
                 conn.commit();
             } catch (SQLException ex) {
@@ -603,6 +607,25 @@ public class BaseDatosYguana {
         }
 
         return obtenerClientePorDni(existente.getDni());
+    }
+
+    private static void registrarPagoEnTransaccion(Connection conn, String dni, LocalDate fechaPago,
+            double monto, String observaciones) throws SQLException {
+        LocalDate fecha = fechaPago != null ? fechaPago : LocalDate.now();
+        String fechaFmt = fecha.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        String sqlInsPago = "INSERT INTO pagos_cuotas "
+                + "(dni_cliente, mes, anio, monto, metodo_pago, fecha_pago, fecha_pago_iso, observaciones) "
+                + "VALUES (?, ?, ?, ?, 'Efectivo', ?, ?, ?)";
+        try (PreparedStatement psIns = conn.prepareStatement(sqlInsPago)) {
+            psIns.setString(1, dni);
+            psIns.setInt(2, fecha.getMonthValue());
+            psIns.setInt(3, fecha.getYear());
+            psIns.setDouble(4, monto);
+            psIns.setString(5, fechaFmt);
+            psIns.setString(6, fecha.toString());
+            psIns.setString(7, observaciones != null ? observaciones : "");
+            psIns.executeUpdate();
+        }
     }
 
     private static String normalizarComparacion(String s) {
