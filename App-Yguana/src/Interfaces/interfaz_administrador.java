@@ -137,7 +137,7 @@ public class interfaz_administrador extends JFrame {
         // 5. CONFIGURACIÓN (Amarillo oro translúcido)
         btnConfiguracion = crearBotonSensor(new Color(255, 215, 0, 100));
         btnConfiguracion.addActionListener(e -> {
-            Interfaz_CambiarContrasena siguiente = new Interfaz_CambiarContrasena(this, "YGUANA");
+            Interfaz_Configuracion siguiente = new Interfaz_Configuracion(this);
             FadeUtil.transicion(this, siguiente);
         });
         panelFondo.add(btnConfiguracion);

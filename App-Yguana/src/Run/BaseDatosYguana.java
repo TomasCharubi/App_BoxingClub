@@ -32,6 +32,7 @@ public class BaseDatosYguana {
     public static final String ADMIN_USUARIO_DEFAULT = "YGUANA";
     public static final String ADMIN_PASS_DEFAULT = "2026";
     private static final String DB_FILENAME = "yguana_boxing.db";
+    private static final String CLAVE_PRECIO_CUOTA = "precio_cuota";
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static volatile String jdbcUrl = null;
@@ -156,11 +157,154 @@ public class BaseDatosYguana {
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_pagos_dni ON pagos_cuotas(dni_cliente);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_pagos_periodo ON pagos_cuotas(anio, mes);");
 
+            // 4. Tabla de configuración general del club (ej: precio de la cuota)
+            stmt.execute("CREATE TABLE IF NOT EXISTS configuracion ("
+                    + "clave TEXT PRIMARY KEY,"
+                    + "valor TEXT NOT NULL"
+                    + ");");
+            stmt.execute("INSERT OR IGNORE INTO configuracion (clave, valor) VALUES ('" + CLAVE_PRECIO_CUOTA
+                    + "', '0');");
+
             asegurarAdminPorDefecto(conn);
         } catch (SQLException e) {
             ultimoError = e.getMessage();
             System.err.println("Error al inicializar BaseDatosYguana: " + e.getMessage());
         }
+    }
+
+    // =========================================================================
+    // CONFIGURACIÓN: PRECIO DE LA CUOTA, MODIFICAR Y ELIMINAR CLIENTES
+    // =========================================================================
+
+    /**
+     * Precio vigente de la cuota mensual del club. Se guarda para uso futuro
+     * (todavía no se aplica a los pagos).
+     */
+    public static double obtenerPrecioCuota() {
+        inicializar();
+        String sql = "SELECT valor FROM configuracion WHERE clave = ?";
+        try (Connection conn = getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, CLAVE_PRECIO_CUOTA);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Double.parseDouble(rs.getString(1));
+                }
+            }
+        } catch (SQLException | NumberFormatException e) {
+            ultimoError = e.getMessage();
+            System.err.println("Error al obtener el precio de la cuota: " + e.getMessage());
+        }
+        return 0.0;
+    }
+
+    public static void actualizarPrecioCuota(double nuevoPrecio) throws SQLException {
+        inicializar();
+        String sql = "INSERT INTO configuracion (clave, valor) VALUES (?, ?) "
+                + "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor";
+        try (Connection conn = getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, CLAVE_PRECIO_CUOTA);
+            ps.setString(2, Double.toString(nuevoPrecio));
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            ultimoError = e.getMessage();
+            throw e;
+        }
+    }
+
+    /**
+     * Reemplaza los datos del cliente identificado por {@code dniOriginal}.
+     * Si el DNI cambia, también se actualizan sus pagos registrados para que
+     * toda la información siga vinculada. Todas las pantallas leen de esta
+     * misma base, por lo que el cambio se ve en todas ellas.
+     */
+    public static ClienteBoxeo actualizarCliente(String dniOriginal, ClienteBoxeo nuevo)
+            throws ClienteNoEncontradoException, ClienteDuplicadoException, SQLException {
+        inicializar();
+        String dniViejo = dniOriginal == null ? "" : dniOriginal.trim();
+        if (obtenerClientePorDni(dniViejo) == null) {
+            throw new ClienteNoEncontradoException("El cliente con DNI " + dniViejo + " ya no existe en el sistema.");
+        }
+        boolean cambiaDni = !dniViejo.equals(nuevo.getDni());
+        if (cambiaDni && existeClientePorDni(nuevo.getDni())) {
+            throw new ClienteDuplicadoException(nuevo.getDni());
+        }
+
+        String sqlUpd = "UPDATE clientes SET dni = ?, nombre = ?, apellido = ?, edad = ?, telefono = ?, apodo = ?, "
+                + "fecha_ingreso = ?, fecha_ingreso_iso = ?, fecha_vencimiento_iso = ? WHERE dni = ?";
+        String sqlPagos = "UPDATE pagos_cuotas SET dni_cliente = ? WHERE dni_cliente = ?";
+
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (Statement st = conn.createStatement();
+                    PreparedStatement psUpd = conn.prepareStatement(sqlUpd);
+                    PreparedStatement psPagos = conn.prepareStatement(sqlPagos)) {
+                st.execute("PRAGMA defer_foreign_keys = ON;");
+
+                psUpd.setString(1, nuevo.getDni());
+                psUpd.setString(2, nuevo.getNombre());
+                psUpd.setString(3, nuevo.getApellido());
+                psUpd.setInt(4, nuevo.getEdad());
+                psUpd.setString(5, nuevo.getTelefono());
+                psUpd.setString(6, nuevo.getApodo());
+                psUpd.setString(7, nuevo.getFechaIngresoFormateada());
+                psUpd.setString(8, nuevo.getFechaIngresoIso());
+                psUpd.setString(9, nuevo.getFechaVencimientoIso());
+                psUpd.setString(10, dniViejo);
+                psUpd.executeUpdate();
+
+                if (cambiaDni) {
+                    psPagos.setString(1, nuevo.getDni());
+                    psPagos.setString(2, dniViejo);
+                    psPagos.executeUpdate();
+                }
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                ultimoError = ex.getMessage();
+                if (ex.getMessage() != null && ex.getMessage().toUpperCase().contains("UNIQUE")) {
+                    throw new ClienteDuplicadoException(nuevo.getDni());
+                }
+                throw ex;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
+        return obtenerClientePorDni(nuevo.getDni());
+    }
+
+    /**
+     * Elimina definitivamente al cliente y todos sus pagos registrados.
+     *
+     * @return cantidad de pagos eliminados junto con el cliente.
+     */
+    public static int eliminarClientePorDni(String dni) throws ClienteNoEncontradoException, SQLException {
+        inicializar();
+        String dniLimpio = dni == null ? "" : dni.trim();
+        int pagosEliminados;
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement psPagos = conn.prepareStatement("DELETE FROM pagos_cuotas WHERE dni_cliente = ?");
+                    PreparedStatement psCli = conn.prepareStatement("DELETE FROM clientes WHERE dni = ?")) {
+                psPagos.setString(1, dniLimpio);
+                pagosEliminados = psPagos.executeUpdate();
+                psCli.setString(1, dniLimpio);
+                if (psCli.executeUpdate() == 0) {
+                    conn.rollback();
+                    throw new ClienteNoEncontradoException(
+                            "No se encontró ningún cliente con el DNI " + dniLimpio + ".");
+                }
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                ultimoError = ex.getMessage();
+                throw ex;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
+        return pagosEliminados;
     }
 
     private static void asegurarAdminPorDefecto(Connection conn) throws SQLException {
