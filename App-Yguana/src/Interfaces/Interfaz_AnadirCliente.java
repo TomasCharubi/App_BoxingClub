@@ -64,49 +64,15 @@ public class Interfaz_AnadirCliente extends JFrame {
     private void initComponents() {
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setUndecorated(true);
-        setSize(1000, 563); // Proporción exacta 1672 x 941
+        setSize(ImagenCalidadUtil.obtenerTamanoOptimoVentana());
         setLocationRelativeTo(null);
         setResizable(false);
         setShape(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 24, 24));
 
-        // ── Cargar imagen de fondo ───────────────────────────────────────────
-        ImageIcon fondoIcon = null;
-        try {
-            URL imgUrl = getClass().getResource("/Imagenes/Formulario de Cliente del Club de Boxeo.png");
-            if (imgUrl != null) {
-                fondoIcon = new ImageIcon(imgUrl);
-            } else {
-                File file = new File("src/Imagenes/Formulario de Cliente del Club de Boxeo.png");
-                if (!file.exists()) {
-                    file = new File("App-Yguana/src/Imagenes/Formulario de Cliente del Club de Boxeo.png");
-                }
-                if (file.exists()) {
-                    fondoIcon = new ImageIcon(file.getAbsolutePath());
-                }
-            }
-        } catch (Exception e) {
-            System.err.println("Error al cargar imagen de Añadir Cliente: " + e.getMessage());
-        }
-        final Image imgFondo = (fondoIcon != null) ? fondoIcon.getImage() : null;
-
-        // ── Panel de fondo con interpolación bicúbica ────────────────────────
-        JPanel panelFondo = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                if (imgFondo != null) {
-                    g2d.drawImage(imgFondo, 0, 0, getWidth(), getHeight(), this);
-                } else {
-                    g2d.setColor(new Color(20, 25, 20));
-                    g2d.fillRect(0, 0, getWidth(), getHeight());
-                }
-            }
-        };
-        panelFondo.setLayout(null);
+        // ── Cargar imagen de fondo aclarada y con nitidez progresiva HiDPI ───
+        final java.awt.image.BufferedImage imgFondo = ImagenCalidadUtil.cargarImagenOptimizada(
+                "Formulario de Cliente del Club de Boxeo.png", 0.91);
+        JPanel panelFondo = ImagenCalidadUtil.crearPanelFondoNitido(imgFondo, 0.14f);
         panelFondo.setBorder(BorderFactory.createLineBorder(COLOR_VERDE_OSCURO, 2, true));
 
         // Permitir arrastrar la ventana sin marco

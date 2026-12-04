@@ -2,6 +2,7 @@ package Run;
 
 import Dato.ClienteBoxeo;
 import Interfaces.ClienteDuplicadoException;
+import Interfaces.ClienteNoEncontradoException;
 
 import java.io.File;
 import java.sql.Connection;
@@ -10,6 +11,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -20,8 +22,10 @@ import java.util.List;
  * Gestor de base de datos relacional SQLite exclusivo para Yguana Boxing Club.
  * Crea y administra el archivo local "yguana_boxing.db" con las tablas:
  * - administrador (usuario único YGUANA con contraseña cifrada PBKDF2)
- * - clientes (nombre, apellido, dni, edad, telefono, apodo, fecha_ingreso)
- * - pagos_cuotas (preparada para el registro de cuotas mensuales y reportes)
+ * - clientes (nombre, apellido, dni, edad, telefono, apodo, fecha_ingreso,
+ * fecha_vencimiento)
+ * - pagos_cuotas (pagos mensuales vinculados por clave foránea al DNI del
+ * cliente)
  */
 public class BaseDatosYguana {
 
@@ -43,22 +47,20 @@ public class BaseDatosYguana {
 
     /**
      * Determina de forma consistente la ubicación del archivo yguana_boxing.db
-     * tanto al ejecutar desde VS Code / raíz del proyecto, desde App-Yguana, o instalado.
+     * tanto al ejecutar desde VS Code / raíz del proyecto, desde App-Yguana, o
+     * instalado.
      */
     public static synchronized File obtenerArchivoBaseDatos() {
-        // 1. Si existe la subcarpeta App-Yguana desde el directorio actual (ejecución desde raíz)
         File dirAppYguana = new File("App-Yguana");
         if (dirAppYguana.isDirectory() && dirAppYguana.canWrite()) {
             return new File(dirAppYguana, DB_FILENAME);
         }
 
-        // 2. Si ya estamos parados dentro de App-Yguana y es escribible
         File cwd = new File(".").getAbsoluteFile();
         if (cwd.canWrite() && (new File("src/Imagenes").exists() || new File("lib/sqlite-jdbc.jar").exists())) {
             return new File(DB_FILENAME);
         }
 
-        // 3. Fallback seguro en %APPDATA%/YguanaBoxingClub (para instalaciones en Archivos de Programa)
         String appData = System.getenv("APPDATA");
         File dirDatos = (appData != null && !appData.isBlank())
                 ? new File(appData, "YguanaBoxingClub")
@@ -91,7 +93,8 @@ public class BaseDatosYguana {
     }
 
     /**
-     * Inicializa el esquema limpio de Yguana Boxing Club y asegura la cuenta YGUANA.
+     * Inicializa el esquema limpio de Yguana Boxing Club y asegura la cuenta
+     * YGUANA.
      */
     public static synchronized void inicializar() {
         try (Connection conn = getConnection();
@@ -106,7 +109,7 @@ public class BaseDatosYguana {
                     + "fecha_actualizacion TEXT NOT NULL"
                     + ");");
 
-            // 2. Tabla de clientes del club de boxeo (fiel al Formulario de Cliente)
+            // 2. Tabla de clientes del club de boxeo
             stmt.execute("CREATE TABLE IF NOT EXISTS clientes ("
                     + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                     + "dni TEXT NOT NULL UNIQUE,"
@@ -117,14 +120,26 @@ public class BaseDatosYguana {
                     + "apodo TEXT NOT NULL DEFAULT '',"
                     + "fecha_ingreso TEXT NOT NULL,"
                     + "fecha_ingreso_iso TEXT NOT NULL,"
+                    + "fecha_vencimiento_iso TEXT DEFAULT NULL,"
                     + "activo INTEGER NOT NULL DEFAULT 1,"
                     + "creado_en TEXT NOT NULL"
                     + ");");
 
+            // Migración segura si la tabla clientes existía antes de agregar
+            // fecha_vencimiento_iso
+            try {
+                stmt.execute("ALTER TABLE clientes ADD COLUMN fecha_vencimiento_iso TEXT DEFAULT NULL;");
+            } catch (SQLException ignored) {
+                // La columna ya existe
+            }
+            stmt.execute("UPDATE clientes SET fecha_vencimiento_iso = date(fecha_ingreso_iso, '+1 month') "
+                    + "WHERE fecha_vencimiento_iso IS NULL OR TRIM(fecha_vencimiento_iso) = '';");
+
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(apellido, nombre);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_ingreso ON clientes(fecha_ingreso_iso);");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_vencimiento ON clientes(fecha_vencimiento_iso);");
 
-            // 3. Tabla de pagos mensuales de cuotas (relacionada con clientes por DNI)
+            // 3. Tabla de pagos mensuales de cuotas
             stmt.execute("CREATE TABLE IF NOT EXISTS pagos_cuotas ("
                     + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                     + "dni_cliente TEXT NOT NULL,"
@@ -170,9 +185,6 @@ public class BaseDatosYguana {
     // AUTENTICACIÓN Y GESTIÓN DE CONTRASEÑA DEL ADMINISTRADOR ÚNICO
     // =========================================================================
 
-    /**
-     * Verifica el usuario y contraseña contra la tabla administrador.
-     */
     public static boolean verificarLoginAdmin(String usuario, String contrasena) {
         inicializar();
         String sql = "SELECT contrasena_hash FROM administrador WHERE UPPER(usuario) = UPPER(?)";
@@ -192,9 +204,6 @@ public class BaseDatosYguana {
         return false;
     }
 
-    /**
-     * Actualiza la contraseña cifrada (PBKDF2 + Salt) del administrador único.
-     */
     public static boolean actualizarContrasenaAdmin(String usuario, String nuevaContrasena) {
         inicializar();
         String sql = "UPDATE administrador SET contrasena_hash = ?, fecha_actualizacion = ? WHERE UPPER(usuario) = UPPER(?)";
@@ -212,12 +221,9 @@ public class BaseDatosYguana {
     }
 
     // =========================================================================
-    // GESTIÓN DE CLIENTES DE YGUANA BOXING CLUB
+    // GESTIÓN DE CLIENTES E INFORME GENERAL
     // =========================================================================
 
-    /**
-     * Comprueba si ya existe un cliente registrado con ese DNI.
-     */
     public static boolean existeClientePorDni(String dni) {
         String sql = "SELECT 1 FROM clientes WHERE dni = ?";
         try (Connection conn = getConnection();
@@ -233,12 +239,6 @@ public class BaseDatosYguana {
         }
     }
 
-    /**
-     * Registra un nuevo cliente en la base de datos de Yguana Boxing Club.
-     *
-     * @throws ClienteDuplicadoException si el DNI ya está registrado.
-     * @throws SQLException              si ocurre un error de escritura en SQLite.
-     */
     public static void guardarCliente(ClienteBoxeo cliente) throws ClienteDuplicadoException, SQLException {
         inicializar();
 
@@ -247,8 +247,8 @@ public class BaseDatosYguana {
         }
 
         String sql = "INSERT INTO clientes "
-                + "(dni, nombre, apellido, edad, telefono, apodo, fecha_ingreso, fecha_ingreso_iso, activo, creado_en) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "(dni, nombre, apellido, edad, telefono, apodo, fecha_ingreso, fecha_ingreso_iso, fecha_vencimiento_iso, activo, creado_en) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -260,8 +260,9 @@ public class BaseDatosYguana {
             ps.setString(6, cliente.getApodo());
             ps.setString(7, cliente.getFechaIngresoFormateada());
             ps.setString(8, cliente.getFechaIngresoIso());
-            ps.setInt(9, cliente.isActivo() ? 1 : 0);
-            ps.setString(10, LocalDateTime.now().format(TS_FMT));
+            ps.setString(9, cliente.getFechaVencimientoIso());
+            ps.setInt(10, cliente.isActivo() ? 1 : 0);
+            ps.setString(11, LocalDateTime.now().format(TS_FMT));
 
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -278,12 +279,12 @@ public class BaseDatosYguana {
         }
     }
 
-    /**
-     * Busca y devuelve un cliente por su DNI, o null si no existe.
-     */
     public static ClienteBoxeo obtenerClientePorDni(String dni) {
-        String sql = "SELECT id, nombre, apellido, dni, edad, telefono, apodo, fecha_ingreso_iso, activo "
-                + "FROM clientes WHERE dni = ?";
+        inicializar();
+        String sql = "SELECT c.id, c.nombre, c.apellido, c.dni, c.edad, c.telefono, c.apodo, "
+                + "c.fecha_ingreso_iso, c.fecha_vencimiento_iso, c.activo, "
+                + "(SELECT MAX(p.fecha_pago_iso) FROM pagos_cuotas p WHERE p.dni_cliente = c.dni) AS ultimo_pago_iso "
+                + "FROM clientes c WHERE c.dni = ?";
         try (Connection conn = getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, dni.trim());
@@ -300,12 +301,17 @@ public class BaseDatosYguana {
     }
 
     /**
-     * Lista todos los clientes activos ordenados alfabéticamente por apellido y nombre.
+     * Lista todos los clientes activos para el Informe General, calculando su fecha
+     * de vencimiento
+     * a partir de su vencimiento registrado o último pago de cuota mensual.
      */
     public static List<ClienteBoxeo> listarClientesActivos() {
+        inicializar();
         List<ClienteBoxeo> lista = new ArrayList<>();
-        String sql = "SELECT id, nombre, apellido, dni, edad, telefono, apodo, fecha_ingreso_iso, activo "
-                + "FROM clientes WHERE activo = 1 ORDER BY apellido ASC, nombre ASC";
+        String sql = "SELECT c.id, c.nombre, c.apellido, c.dni, c.edad, c.telefono, c.apodo, "
+                + "c.fecha_ingreso_iso, c.fecha_vencimiento_iso, c.activo, "
+                + "(SELECT MAX(p.fecha_pago_iso) FROM pagos_cuotas p WHERE p.dni_cliente = c.dni) AS ultimo_pago_iso "
+                + "FROM clientes c WHERE c.activo = 1 ORDER BY LOWER(c.apellido) ASC, LOWER(c.nombre) ASC";
         try (Connection conn = getConnection();
                 Statement st = conn.createStatement();
                 ResultSet rs = st.executeQuery(sql)) {
@@ -319,10 +325,8 @@ public class BaseDatosYguana {
         return lista;
     }
 
-    /**
-     * Cuenta el total de clientes activos registrados en el club.
-     */
     public static int contarClientesActivos() {
+        inicializar();
         String sql = "SELECT COUNT(*) FROM clientes WHERE activo = 1";
         try (Connection conn = getConnection();
                 Statement st = conn.createStatement();
@@ -336,9 +340,137 @@ public class BaseDatosYguana {
         return 0;
     }
 
+    /**
+     * Calcula la nueva fecha de vencimiento al abonar 1 mes de cuota:
+     * - Si la cuota actual estaba vencida (anterior a hoy), extiende 1 mes completo desde hoy.
+     * - Si la cuota actual sigue vigente (hoy o futura), suma 1 mes sobre su fecha de vencimiento actual.
+     */
+    public static LocalDate calcularNuevoVencimiento(ClienteBoxeo cliente) {
+        LocalDate hoy = LocalDate.now();
+        LocalDate vencActual = (cliente != null) ? cliente.getFechaVencimiento() : null;
+        LocalDate base = (vencActual == null || vencActual.isBefore(hoy)) ? hoy : vencActual;
+        return base.plusMonths(1);
+    }
+
+    /**
+     * Busca clientes activos cuyo apellido y/o nombre coincidan (ignorando tildes y mayúsculas).
+     */
+    public static List<ClienteBoxeo> buscarClientesPorApellidoYNombre(String apellido, String nombre) {
+        String apeBuscado = normalizarComparacion(apellido);
+        String nomBuscado = normalizarComparacion(nombre);
+        List<ClienteBoxeo> coincidencias = new ArrayList<>();
+        if (apeBuscado.isEmpty() && nomBuscado.isEmpty()) {
+            return coincidencias;
+        }
+
+        for (ClienteBoxeo c : listarClientesActivos()) {
+            String apeCli = normalizarComparacion(c.getApellido());
+            String nomCli = normalizarComparacion(c.getNombre());
+
+            boolean okApe = apeBuscado.isEmpty() || apeCli.equals(apeBuscado) || apeCli.startsWith(apeBuscado);
+            boolean okNom = nomBuscado.isEmpty() || nomCli.equals(nomBuscado) || nomCli.startsWith(nomBuscado);
+            if (okApe && okNom) {
+                coincidencias.add(c);
+            }
+        }
+        return coincidencias;
+    }
+
+    /**
+     * Acredita el pago de una cuota mensual (+1 mes) a un cliente YA REGISTRADO.
+     * Actualiza la fecha de vencimiento en la tabla clientes (lo que actualiza su estado
+     * automáticamente en Informe General) y deja constancia en pagos_cuotas.
+     *
+     * @throws ClienteNoEncontradoException si el DNI no pertenece a ningún cliente registrado.
+     * @throws SQLException                 si ocurre un fallo de base de datos.
+     */
+    public static ClienteBoxeo acreditarPagoCuotaMensual(String dni)
+            throws ClienteNoEncontradoException, SQLException {
+        inicializar();
+        if (dni == null || dni.isBlank()) {
+            throw new ClienteNoEncontradoException("Por favor ingresá el DNI del cliente registrado.");
+        }
+
+        String dniLimpio = dni.trim();
+        ClienteBoxeo existente = obtenerClientePorDni(dniLimpio);
+        if (existente == null || !existente.isActivo()) {
+            throw new ClienteNoEncontradoException(
+                    "No se encontró ningún cliente registrado con el DNI " + dniLimpio + ".\n"
+                            + "Recordá que primero debés darlo de alta en 'Añadir Cliente'.");
+        }
+
+        LocalDate hoy = LocalDate.now();
+        LocalDate nuevoVencimiento = calcularNuevoVencimiento(existente);
+        String hoyFmt = hoy.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        String nuevoVencFmt = nuevoVencimiento.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+
+        String sqlUpdCliente = "UPDATE clientes SET fecha_vencimiento_iso = ? WHERE dni = ?";
+        String sqlInsPago = "INSERT INTO pagos_cuotas "
+                + "(dni_cliente, mes, anio, monto, metodo_pago, fecha_pago, fecha_pago_iso, observaciones) "
+                + "VALUES (?, ?, ?, ?, 'Efectivo', ?, ?, ?)";
+
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement psUpd = conn.prepareStatement(sqlUpdCliente);
+                    PreparedStatement psIns = conn.prepareStatement(sqlInsPago)) {
+
+                psUpd.setString(1, nuevoVencimiento.toString());
+                psUpd.setString(2, existente.getDni());
+                psUpd.executeUpdate();
+
+                psIns.setString(1, existente.getDni());
+                psIns.setInt(2, hoy.getMonthValue());
+                psIns.setInt(3, hoy.getYear());
+                psIns.setDouble(4, 0.0);
+                psIns.setString(5, hoyFmt);
+                psIns.setString(6, hoy.toString());
+                psIns.setString(7, "Cuota mensual acreditada hasta " + nuevoVencFmt);
+                psIns.executeUpdate();
+
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
+
+        return obtenerClientePorDni(existente.getDni());
+    }
+
+    private static String normalizarComparacion(String s) {
+        if (s == null) return "";
+        String norm = Normalizer.normalize(s.trim().toLowerCase(), Normalizer.Form.NFD);
+        return norm.replaceAll("\\p{InCombiningDiacriticalMarks}+", "").replaceAll("\\s+", " ");
+    }
+
     private static ClienteBoxeo mapearCliente(ResultSet rs) throws SQLException {
-        String iso = rs.getString("fecha_ingreso_iso");
-        LocalDate fecha = (iso != null && !iso.isBlank()) ? LocalDate.parse(iso) : LocalDate.now();
+        String isoIngreso = rs.getString("fecha_ingreso_iso");
+        LocalDate fechaIngreso = (isoIngreso != null && !isoIngreso.isBlank())
+                ? LocalDate.parse(isoIngreso.trim())
+                : LocalDate.now();
+
+        LocalDate fechaVenc = fechaIngreso.plusMonths(1);
+        String isoVenc = rs.getString("fecha_vencimiento_iso");
+        if (isoVenc != null && !isoVenc.isBlank()) {
+            try {
+                fechaVenc = LocalDate.parse(isoVenc.trim());
+            } catch (Exception ignored) {
+            }
+        }
+
+        String ultimoPagoIso = rs.getString("ultimo_pago_iso");
+        if (ultimoPagoIso != null && !ultimoPagoIso.isBlank()) {
+            try {
+                LocalDate vencPorPago = LocalDate.parse(ultimoPagoIso.trim()).plusMonths(1);
+                if (vencPorPago.isAfter(fechaVenc)) {
+                    fechaVenc = vencPorPago;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
         return new ClienteBoxeo(
                 rs.getInt("id"),
                 rs.getString("nombre"),
@@ -347,7 +479,8 @@ public class BaseDatosYguana {
                 rs.getInt("edad"),
                 rs.getString("telefono"),
                 rs.getString("apodo"),
-                fecha,
+                fechaIngreso,
+                fechaVenc,
                 rs.getInt("activo") == 1);
     }
 }

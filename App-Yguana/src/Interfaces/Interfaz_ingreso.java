@@ -72,49 +72,14 @@ public class Interfaz_ingreso extends JFrame {
     private void initComponents() {
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setUndecorated(true);
-        setSize(1000, 563); // Relación exacta de 1672x941
+        setSize(ImagenCalidadUtil.obtenerTamanoOptimoVentana());
         setLocationRelativeTo(null);
         setResizable(false);
         setShape(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 24, 24));
 
-        // Cargar imagen de fondo (con fallback para entorno IDE o JAR)
-        ImageIcon fondoIcon = null;
-        try {
-            URL imgUrl = getClass().getResource("/Imagenes/Inicio_jpg.png");
-            if (imgUrl != null) {
-                fondoIcon = new ImageIcon(imgUrl);
-            } else {
-                File file = new File("src/Imagenes/Inicio_jpg.png");
-                if (!file.exists()) {
-                    file = new File("App-Yguana/src/Imagenes/Inicio_jpg.png");
-                }
-                if (file.exists()) {
-                    fondoIcon = new ImageIcon(file.getAbsolutePath());
-                }
-            }
-        } catch (Exception e) {
-            System.err.println("No se pudo cargar el fondo de pantalla: " + e.getMessage());
-        }
-
-        final Image imgFondo = (fondoIcon != null) ? fondoIcon.getImage() : null;
-
-        JPanel panelFondo = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                if (imgFondo != null) {
-                    g2d.drawImage(imgFondo, 0, 0, getWidth(), getHeight(), this);
-                } else {
-                    g2d.setColor(new Color(18, 18, 18));
-                    g2d.fillRect(0, 0, getWidth(), getHeight());
-                }
-            }
-        };
-        panelFondo.setLayout(null);
+        // Cargar imagen aclarada y renderizar en máxima nitidez multipaso HiDPI
+        final java.awt.image.BufferedImage imgFondo = ImagenCalidadUtil.cargarImagenOptimizada("Inicio_jpg.png", 0.85);
+        JPanel panelFondo = ImagenCalidadUtil.crearPanelFondoNitido(imgFondo, 0.14f);
 
         // Permitir arrastrar la ventana sin marco
         panelFondo.addMouseListener(new MouseAdapter() {
@@ -175,10 +140,10 @@ public class Interfaz_ingreso extends JFrame {
         panelFondo.add(btnAcceder);
 
         // ── Botón CAMBIAR CONTRASEÑA (Transparente sobre el botón inferior) ───
-        btnCambiarPass = crearBotonInvisible("Cambiar contraseña");
+        btnCambiarPass = crearBotonInvisible(null);
         btnCambiarPass.addActionListener(e -> {
-            Interfaz_CambiarContrasena dlg = new Interfaz_CambiarContrasena(this, ADMIN_USER);
-            dlg.setVisible(true);
+            Interfaz_CambiarContrasena siguiente = new Interfaz_CambiarContrasena(this, ADMIN_USER);
+            FadeUtil.transicion(this, siguiente);
         });
         panelFondo.add(btnCambiarPass);
 

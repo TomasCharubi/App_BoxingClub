@@ -56,48 +56,14 @@ public class interfaz_administrador extends JFrame {
     private void initComponents() {
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setUndecorated(true);
-        setSize(1000, 563); // Relación proporcional exacta 1672:941
+        setSize(ImagenCalidadUtil.obtenerTamanoOptimoVentana());
         setLocationRelativeTo(null);
         setShape(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 24, 24));
 
-        // ── Imagen de fondo ──────────────────────────────────────────────────
-        ImageIcon fondoIcon = null;
-        try {
-            URL imgUrl = getClass().getResource("/Imagenes/Panel de gestión Yguana Boxing Club.png");
-            if (imgUrl != null) {
-                fondoIcon = new ImageIcon(imgUrl);
-            } else {
-                File file = new File("src/Imagenes/Panel de gestión Yguana Boxing Club.png");
-                if (!file.exists()) {
-                    file = new File("App-Yguana/src/Imagenes/Panel de gestión Yguana Boxing Club.png");
-                }
-                if (file.exists()) {
-                    fondoIcon = new ImageIcon(file.getAbsolutePath());
-                }
-            }
-        } catch (Exception e) {
-            System.err.println("Error al cargar fondo administrador: " + e.getMessage());
-        }
-        final Image imgFondo = (fondoIcon != null) ? fondoIcon.getImage() : null;
-
-        // ── Panel principal con fondo de alta calidad ────────────────────────
-        JPanel panelFondo = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                if (imgFondo != null) {
-                    g2d.drawImage(imgFondo, 0, 0, getWidth(), getHeight(), this);
-                } else {
-                    g2d.setColor(new Color(20, 25, 20));
-                    g2d.fillRect(0, 0, getWidth(), getHeight());
-                }
-            }
-        };
-        panelFondo.setLayout(null);
+        // ── Imagen de fondo aclarada y renderizada en máxima nitidez HiDPI ───
+        final java.awt.image.BufferedImage imgFondo = ImagenCalidadUtil.cargarImagenOptimizada(
+                "Panel de gestión Yguana Boxing Club.png", 0.91);
+        JPanel panelFondo = ImagenCalidadUtil.crearPanelFondoNitido(imgFondo, 0.14f);
         // Borde verde acorde a Yguana Boxing Club (sin rojo del sistema anterior)
         panelFondo.setBorder(BorderFactory.createLineBorder(COLOR_VERDE_OSCURO, 2, true));
 
@@ -147,7 +113,8 @@ public class interfaz_administrador extends JFrame {
         // 2. ABONAR CUOTA (Azul cian translúcido)
         btnAbonarCuota = crearBotonSensor(new Color(0, 180, 255, 100));
         btnAbonarCuota.addActionListener(e -> {
-            System.out.println("Click en Abonar Cuota");
+            Interfaz_AbonarCuota ventana = new Interfaz_AbonarCuota(this);
+            FadeUtil.transicion(this, ventana);
         });
         panelFondo.add(btnAbonarCuota);
 
@@ -161,15 +128,16 @@ public class interfaz_administrador extends JFrame {
         // 4. INFORME GENERAL (Violeta/Magenta translúcido)
         btnInformeGeneral = crearBotonSensor(new Color(200, 0, 255, 100));
         btnInformeGeneral.addActionListener(e -> {
-            System.out.println("Click en Informe General");
+            Interfaz_InformeGeneral ventana = new Interfaz_InformeGeneral(this);
+            FadeUtil.transicion(this, ventana);
         });
         panelFondo.add(btnInformeGeneral);
 
         // 5. CONFIGURACIÓN (Amarillo oro translúcido)
         btnConfiguracion = crearBotonSensor(new Color(255, 215, 0, 100));
         btnConfiguracion.addActionListener(e -> {
-            Interfaz_CambiarContrasena dlg = new Interfaz_CambiarContrasena(this, "YGUANA");
-            dlg.setVisible(true);
+            Interfaz_CambiarContrasena siguiente = new Interfaz_CambiarContrasena(this, "YGUANA");
+            FadeUtil.transicion(this, siguiente);
         });
         panelFondo.add(btnConfiguracion);
 

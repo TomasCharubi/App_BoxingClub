@@ -5,7 +5,7 @@ import java.time.format.DateTimeFormatter;
 
 /**
  * Modelo de datos para un cliente/alumno de Yguana Boxing Club.
- * Representa todos los campos del Formulario de Cliente del Club de Boxeo.
+ * Incluye cálculo de fecha a vencer y estado de cuota para el Informe General.
  */
 public class ClienteBoxeo {
 
@@ -19,10 +19,11 @@ public class ClienteBoxeo {
     private String telefono;
     private String apodo;
     private LocalDate fechaIngreso;
+    private LocalDate fechaVencimiento;
     private boolean activo;
 
     public ClienteBoxeo(int id, String nombre, String apellido, String dni, int edad,
-            String telefono, String apodo, LocalDate fechaIngreso, boolean activo) {
+            String telefono, String apodo, LocalDate fechaIngreso, LocalDate fechaVencimiento, boolean activo) {
         this.id = id;
         this.nombre = nombre;
         this.apellido = apellido;
@@ -30,13 +31,21 @@ public class ClienteBoxeo {
         this.edad = edad;
         this.telefono = telefono;
         this.apodo = apodo != null ? apodo : "";
-        this.fechaIngreso = fechaIngreso;
+        this.fechaIngreso = fechaIngreso != null ? fechaIngreso : LocalDate.now();
+        this.fechaVencimiento = fechaVencimiento != null ? fechaVencimiento : this.fechaIngreso.plusMonths(1);
         this.activo = activo;
+    }
+
+    public ClienteBoxeo(int id, String nombre, String apellido, String dni, int edad,
+            String telefono, String apodo, LocalDate fechaIngreso, boolean activo) {
+        this(id, nombre, apellido, dni, edad, telefono, apodo, fechaIngreso,
+                fechaIngreso != null ? fechaIngreso.plusMonths(1) : LocalDate.now().plusMonths(1), activo);
     }
 
     public ClienteBoxeo(String nombre, String apellido, String dni, int edad,
             String telefono, String apodo, LocalDate fechaIngreso) {
-        this(0, nombre, apellido, dni, edad, telefono, apodo, fechaIngreso, true);
+        this(0, nombre, apellido, dni, edad, telefono, apodo, fechaIngreso,
+                fechaIngreso != null ? fechaIngreso.plusMonths(1) : LocalDate.now().plusMonths(1), true);
     }
 
     public int getId() {
@@ -109,6 +118,40 @@ public class ClienteBoxeo {
 
     public String getFechaIngresoIso() {
         return fechaIngreso != null ? fechaIngreso.toString() : "";
+    }
+
+    public LocalDate getFechaVencimiento() {
+        return fechaVencimiento != null ? fechaVencimiento : fechaIngreso.plusMonths(1);
+    }
+
+    public void setFechaVencimiento(LocalDate fechaVencimiento) {
+        this.fechaVencimiento = fechaVencimiento;
+    }
+
+    public String getFechaVencimientoFormateada() {
+        return getFechaVencimiento().format(FORMATO_MOSTRAR);
+    }
+
+    public String getFechaVencimientoIso() {
+        return getFechaVencimiento().toString();
+    }
+
+    /**
+     * Determina el estado actual de la cuota mensual del cliente respecto a la fecha de hoy:
+     * - "VENCIDO": si la fecha actual superó la fecha a vencer.
+     * - "POR VENCER": si faltan 5 días o menos para el vencimiento.
+     * - "AL DÍA": si tiene más de 5 días de vigencia.
+     */
+    public String getEstadoCuota() {
+        LocalDate hoy = LocalDate.now();
+        LocalDate venc = getFechaVencimiento();
+        if (hoy.isAfter(venc)) {
+            return "VENCIDO";
+        }
+        if (!hoy.plusDays(5).isBefore(venc)) {
+            return "POR VENCER";
+        }
+        return "AL DÍA";
     }
 
     public boolean isActivo() {
