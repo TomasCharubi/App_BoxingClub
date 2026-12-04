@@ -12,8 +12,8 @@ import java.net.URL;
 
 /**
  * Interfaz del panel de gestión de Yguana Boxing Club.
- * Utiliza como fondo "Panel de gestión Yguana Boxing Club.png" (1672 x 941).
- * Todas las zonas interactivas (minimizar, cerrar y los 5 botones del panel)
+ * Utiliza como fondo "Panel de gestión Yguana Boxing Club.png" (2688 x 1512).
+ * Todas las zonas interactivas (minimizar, cerrar y los 6 botones del panel)
  * son invisibles y se adaptan proporcionalmente a la resolución de la ventana.
  */
 public class interfaz_administrador extends JFrame {
@@ -29,8 +29,8 @@ public class interfaz_administrador extends JFrame {
     private static final Color COLOR_VERDE_OSCURO = new Color(35, 75, 15);
 
     // Dimensiones originales de "Panel de gestión Yguana Boxing Club.png"
-    private static final double ORIG_WIDTH = 1672.0;
-    private static final double ORIG_HEIGHT = 941.0;
+    private static final double ORIG_WIDTH = 2688.0;
+    private static final double ORIG_HEIGHT = 1512.0;
 
     private JFrame ventanaPadre;
     private Point mouseClickPoint;
@@ -43,6 +43,7 @@ public class interfaz_administrador extends JFrame {
     private JButton btnInformeRapido;
     private JButton btnInformeGeneral;
     private JButton btnConfiguracion;
+    private JButton btnEstadisticas;
 
     public interfaz_administrador() {
         this(null);
@@ -142,6 +143,14 @@ public class interfaz_administrador extends JFrame {
         });
         panelFondo.add(btnConfiguracion);
 
+        // 6. ESTADÍSTICAS (Rojo anaranjado translúcido) - sin función asignada aún
+        btnEstadisticas = crearBotonSensor(new Color(255, 70, 70, 100));
+        btnEstadisticas.addActionListener(e -> {
+            // Sin función aún
+            System.out.println("Sensor: Estadísticas");
+        });
+        panelFondo.add(btnEstadisticas);
+
         // Adaptar posiciones proporcionales al tamaño de ventana
         panelFondo.addComponentListener(new ComponentAdapter() {
             @Override
@@ -188,7 +197,7 @@ public class interfaz_administrador extends JFrame {
 
     /**
      * Posiciona con exactitud milimétrica los sensores invisibles sobre la imagen
-     * "Panel de gestión Yguana Boxing Club.png" (1672 x 941).
+     * "Panel de gestión Yguana Boxing Club.png" (2688 x 1512).
      *
      * AQUÍ PODÉS CAMBIAR LAS MEDIDAS A TU PREFERENCIA:
      * - sx y sy escalan proporcionalmente al tamaño actual de la ventana.
@@ -201,27 +210,30 @@ public class interfaz_administrador extends JFrame {
 
         // Botones de control de ventana (arriba a la derecha):
         // Minimizar [-] (Amarillo):
-        btnMinimizar.setBounds((int) (1498 * sx), (int) (17 * sy), (int) (70 * sx), (int) (59 * sy));
+        btnMinimizar.setBounds((int) (2427 * sx), (int) (38 * sy), (int) (90 * sx), (int) (87 * sy));
         // Cerrar [X] (Rojo):
-        btnCerrar.setBounds((int) (1581 * sx), (int) (17 * sy), (int) (70 * sx), (int) (59 * sy));
+        btnCerrar.setBounds((int) (2548 * sx), (int) (38 * sy), (int) (90 * sx), (int) (87 * sy));
 
         // ── FILA SUPERIOR ─────────────────────────────────────────────────────
         // 1. AÑADIR CLIENTE (Verde claro):
         // (X, Y, Ancho, Alto)
-        btnAnadirCliente.setBounds((int) (160 * sx), (int) (320 * sy), (int) (225 * sx), (int) (220 * sy));
+        btnAnadirCliente.setBounds((int) (215 * sx), (int) (521 * sy), (int) (441 * sx), (int) (349 * sy));
 
         // 2. ABONAR CUOTA (Azul cian):
-        btnAbonarCuota.setBounds((int) (500 * sx), (int) (320 * sy), (int) (225 * sx), (int) (220 * sy));
+        btnAbonarCuota.setBounds((int) (769 * sx), (int) (521 * sy), (int) (430 * sx), (int) (349 * sy));
 
         // 3. INFORME RÁPIDO (Naranja):
-        btnInformeRapido.setBounds((int) (845 * sx), (int) (320 * sy), (int) (225 * sx), (int) (220 * sy));
+        btnInformeRapido.setBounds((int) (1328 * sx), (int) (524 * sy), (int) (419 * sx), (int) (347 * sy));
 
         // ── FILA INFERIOR ─────────────────────────────────────────────────────
         // 4. INFORME GENERAL (Violeta/Magenta):
-        btnInformeGeneral.setBounds((int) (320 * sx), (int) (560 * sy), (int) (225 * sx), (int) (220 * sy));
+        btnInformeGeneral.setBounds((int) (210 * sx), (int) (911 * sy), (int) (449 * sx), (int) (349 * sy));
 
         // 5. CONFIGURACIÓN (Amarillo oro):
-        btnConfiguracion.setBounds((int) (685 * sx), (int) (560 * sy), (int) (225 * sx), (int) (220 * sy));
+        btnConfiguracion.setBounds((int) (772 * sx), (int) (911 * sy), (int) (433 * sx), (int) (349 * sy));
+
+        // 6. ESTADÍSTICAS (Rojo anaranjado):
+        btnEstadisticas.setBounds((int) (1328 * sx), (int) (911 * sy), (int) (425 * sx), (int) (349 * sy));
     }
 
     @Override
