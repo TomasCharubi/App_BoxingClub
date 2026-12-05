@@ -1020,10 +1020,16 @@ public final class SincronizadorNubeYguana {
             if (!origen.isFile()) {
                 origen = new File(ARCHIVO_PROPIEDADES);
             }
-            File dirAppInstalador = new File("App-Yguana/build_installer/AppPolideportivo/app");
-            if (origen.isFile() && dirAppInstalador.isDirectory()) {
-                Files.copy(origen.toPath(), new File(dirAppInstalador, ARCHIVO_PROPIEDADES).toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
+            if (origen.isFile()) {
+                for (String sub : new String[] {
+                        "App-Yguana/build_installer/YguanaBoxingClub/app",
+                        "App-Yguana/build_installer/AppPolideportivo/app" }) {
+                    File dirApp = new File(sub);
+                    if (dirApp.isDirectory()) {
+                        Files.copy(origen.toPath(), new File(dirApp, ARCHIVO_PROPIEDADES).toPath(),
+                                StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
             }
         } catch (Exception ignored) {
         }

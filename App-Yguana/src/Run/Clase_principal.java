@@ -61,6 +61,26 @@ public class Clase_principal {
 
         // ── Fuente global ────────────────────────────────────────────────────────
         UIManager.put("defaultFont", new java.awt.Font("Segoe UI", java.awt.Font.PLAIN, 14));
+
+        // ── Ícono institucional automático en barra de tareas y ventanas ─────────
+        instalarIconoGlobalVentanas();
+    }
+
+    private static void instalarIconoGlobalVentanas() {
+        try {
+            final java.awt.image.BufferedImage icono = Interfaces.ImagenCalidadUtil.cargarImagenOptimizada(
+                    "icono_yguana.png", 1.0);
+            if (icono == null) {
+                return;
+            }
+            java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
+                if (event instanceof java.awt.event.WindowEvent we
+                        && we.getID() == java.awt.event.WindowEvent.WINDOW_OPENED) {
+                    we.getWindow().setIconImage(icono);
+                }
+            }, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+        } catch (Exception ignored) {
+        }
     }
 
     public static void main(String[] args) throws UnsupportedLookAndFeelException {

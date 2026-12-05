@@ -1,18 +1,14 @@
 @echo off
-title Actualizar Cambios en el Instalador
-echo =======================================================
-echo Copiando ultimos cambios de NetBeans al Instalador...
-echo =======================================================
+chcp 65001 >nul
+title Generar Instalador - Yguana Boxing Club
 
-copy /Y "target\app-poli-1.0-SNAPSHOT.jar" "App-poli\build_installer\AppPolideportivo\app\App_Polideportivo_protected.jar"
-copy /Y "App-poli\lib\mysql-connector-j-9.3.0.jar" "App-poli\build_installer\AppPolideportivo\app\lib\mysql-connector-j-9.3.0.jar"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0App-Yguana\armar_instalador.ps1"
 
-if %ERRORLEVEL% EQU 0 (
+if %ERRORLEVEL% NEQ 0 (
     echo.
-    echo [OK] Archivos actualizados correctamente.
-    echo Ahora puedes abrir Inno Setup y compilar el instalador.
+    echo [ERROR] Ocurrio un problema al generar el instalador. Revisa el mensaje de arriba.
 ) else (
     echo.
-    echo [ERROR] No se pudo copiar el archivo. Asegurate de haber hecho "Clean and Build" en NetBeans primero.
+    echo Ya podes llevar "App-Yguana\Instalador\Instalar_Yguana_Boxing_Club.exe" a otra PC.
 )
 pause

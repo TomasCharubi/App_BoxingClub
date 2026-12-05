@@ -1,19 +1,19 @@
 [Setup]
-; Información básica de la aplicación
-AppName=App Polideportivo
+; Información oficial de Yguana Boxing Club
+AppName=Yguana Boxing Club
 AppVersion=1.0
-AppPublisher=Tomás
-AppCopyright=Copyright (C) 2026
+AppPublisher=Yguana Boxing Club
+AppCopyright=Copyright (C) 2026 Yguana Boxing Club
 
 ; Directorio de instalación por defecto (Archivos de Programa)
-DefaultDirName={autopf}\AppPolideportivo
-DefaultGroupName=App Polideportivo
+DefaultDirName={autopf}\YguanaBoxingClub
+DefaultGroupName=Yguana Boxing Club
 
-; Archivo de salida del instalador (el .exe que se enviará al cliente)
+; Archivo de salida del instalador (.exe listo para llevar a otra PC)
 OutputDir=.\Instalador
-OutputBaseFilename=Instalar_App_Polideportivo
+OutputBaseFilename=Instalar_Yguana_Boxing_Club
 
-; Opciones de compresión para reducir el tamaño del instalador
+; Opciones de compresión óptima x64
 Compression=lzma2/ultra64
 SolidCompression=yes
 ArchitecturesAllowed=x64
@@ -22,10 +22,11 @@ ArchitecturesInstallIn64BitMode=x64
 ; Privilegios requeridos para instalar en Archivos de Programa
 PrivilegesRequired=admin
 
-; Icono del instalador (el que ves en el archivo .exe final)
-SetupIconFile=..\1778627240507.ico
+; Ícono oficial de Yguana Boxing Club
+SetupIconFile=yguana_icono.ico
+UninstallDisplayIcon={app}\YguanaBoxingClub.exe
 
-; Imágenes visuales del instalador (estilo neón polideportivo)
+; Imágenes laterales del asistente de instalación
 WizardImageFile=wizard_large.bmp
 WizardSmallImageFile=wizard_small.bmp
 
@@ -34,28 +35,22 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Messages]
 WelcomeLabel1=Bienvenido a la instalación de [name]
-WelcomeLabel2=Este programa instalará [name/ver] en su sistema.%n%nSe recomienda cerrar todas las demás aplicaciones antes de continuar.
+WelcomeLabel2=Este asistente instalará el sistema de gestión de [name] en esta computadora.%n%nAl abrirse por primera vez con conexión a internet, descargará automáticamente los socios, pagos y configuración desde la nube.
 FinishedHeadingLabel=Instalación de [name] completada
 
 [Tasks]
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Accesos directos:"
 
 [Files]
-; Copiar el ejecutable principal y la carpeta app y runtime (que contiene el JDK/JRE)
-Source: "build_installer\AppPolideportivo\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-; Copiar el ícono para la aplicación
-Source: "..\1778627240507.ico"; DestDir: "{app}"; Flags: ignoreversion
+; Copiar el ejecutable nativo, librerías, credenciales de nube y el runtime Java integrado
+Source: "build_installer\YguanaBoxingClub\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "yguana_icono.ico"; DestDir: "{app}"; Flags: ignoreversion
+
 [Icons]
-; Acceso directo en el menú inicio
-Name: "{group}\App Polideportivo"; Filename: "{app}\AppPolideportivo.exe"; IconFilename: "{app}\1778627240507.ico"
-Name: "{group}\Desinstalar App Polideportivo"; Filename: "{uninstallexe}"
-; Acceso directo en el escritorio
-Name: "{autodesktop}\App Polideportivo"; Filename: "{app}\AppPolideportivo.exe"; IconFilename: "{app}\1778627240507.ico"; Tasks: desktopicon
+; Acceso directo en el Menú Inicio y Escritorio
+Name: "{group}\Yguana Boxing Club"; Filename: "{app}\YguanaBoxingClub.exe"; IconFilename: "{app}\yguana_icono.ico"
+Name: "{group}\Desinstalar Yguana Boxing Club"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Yguana Boxing Club"; Filename: "{app}\YguanaBoxingClub.exe"; IconFilename: "{app}\yguana_icono.ico"; Tasks: desktopicon
 
 [Run]
-; Opcional: ejecutar la aplicación inmediatamente después de instalarla
-Filename: "{app}\AppPolideportivo.exe"; Description: "Ejecutar App Polideportivo ahora"; Flags: nowait postinstall skipifsilent
-
-[Registry]
-; Eliminar el estado de activación al desinstalar para que vuelva a pedir la clave al reinstalar
-Root: HKCU; Subkey: "Software\JavaSoft\Prefs\/Polideportivo/App"; Flags: uninsdeletekey dontcreatekey
+Filename: "{app}\YguanaBoxingClub.exe"; Description: "Ejecutar Yguana Boxing Club ahora"; Flags: nowait postinstall skipifsilent
