@@ -1,0 +1,7 @@
+# Plantilla de ejemplo para conexion a TiDB Cloud Starter (copiar a yguana_cloud.properties)
+tidb.host=<TU_HOST_TIDB>
+tidb.port=4000
+tidb.database=yguana_boxing
+tidb.user=<TU_USUARIO_TIDB>
+tidb.password=<TU_PASSWORD_TIDB>
+tidb.ssl=true

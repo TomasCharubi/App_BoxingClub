@@ -16,10 +16,14 @@ App-Yguana/build_installer/
 *.zip
 flatlaf-demo-*.jar
 
-# Database files (SQLite + WAL/SHM)
+# Database files (SQLite + WAL/SHM), backups and cloud credentials
 *.db
 *.db-wal
 *.db-shm
+backups/
+App-Yguana/backups/
+yguana_cloud.properties
+App-Yguana/yguana_cloud.properties
 
 # Logs and temporary outputs
 *.log

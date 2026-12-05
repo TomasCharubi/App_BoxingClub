@@ -10,6 +10,8 @@ build_installer/
 *.db
 *.db-wal
 *.db-shm
+backups/
+yguana_cloud.properties
 nbproject/private/
 nbactions.xml
 nb-configuration.xml

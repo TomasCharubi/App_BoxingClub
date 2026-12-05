@@ -35,7 +35,10 @@ public class BaseDatosYguana {
     private static final String CLAVE_PRECIO_CUOTA = "precio_cuota";
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    private static final Object INIT_LOCK = new Object();
+    private static volatile File archivoPersonalizado = null;
     private static volatile String jdbcUrl = null;
+    private static volatile boolean esquemaInicializado = false;
     private static volatile String ultimoError = "";
 
     static {
@@ -52,6 +55,9 @@ public class BaseDatosYguana {
      * instalado.
      */
     public static synchronized File obtenerArchivoBaseDatos() {
+        if (archivoPersonalizado != null) {
+            return archivoPersonalizado;
+        }
         File dirAppYguana = new File("App-Yguana");
         if (dirAppYguana.isDirectory() && dirAppYguana.canWrite()) {
             return new File(dirAppYguana, DB_FILENAME);
@@ -80,7 +86,7 @@ public class BaseDatosYguana {
         return jdbcUrl;
     }
 
-    public static Connection getConnection() throws SQLException {
+    static Connection abrirConexionInterna() throws SQLException {
         Connection conn = DriverManager.getConnection(obtenerUrl());
         try (Statement pragmas = conn.createStatement()) {
             pragmas.execute("PRAGMA foreign_keys = ON;");
@@ -89,86 +95,167 @@ public class BaseDatosYguana {
         return conn;
     }
 
+    public static Connection getConnection() throws SQLException {
+        return abrirConexionInterna();
+    }
+
+    static void configurarArchivoBaseDatosParaPrueba(File archivo) {
+        synchronized (INIT_LOCK) {
+            archivoPersonalizado = archivo;
+            jdbcUrl = archivo != null ? "jdbc:sqlite:" + archivo.getAbsolutePath() : null;
+            esquemaInicializado = false;
+        }
+    }
+
     public static String getUltimoError() {
         return ultimoError;
     }
 
     /**
-     * Inicializa el esquema limpio de Yguana Boxing Club y asegura la cuenta
-     * YGUANA.
+     * Inicializa una única vez el esquema SQLite local, asegura la cuenta YGUANA y
+     * coordina el respaldo local + recuperación/sincronización con TiDB Cloud.
      */
-    public static synchronized void inicializar() {
-        try (Connection conn = getConnection();
-                Statement stmt = conn.createStatement()) {
-
-            stmt.execute("PRAGMA journal_mode = WAL;");
-
-            // 1. Tabla de administrador único
-            stmt.execute("CREATE TABLE IF NOT EXISTS administrador ("
-                    + "usuario TEXT PRIMARY KEY,"
-                    + "contrasena_hash TEXT NOT NULL,"
-                    + "fecha_actualizacion TEXT NOT NULL"
-                    + ");");
-
-            // 2. Tabla de clientes del club de boxeo
-            stmt.execute("CREATE TABLE IF NOT EXISTS clientes ("
-                    + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                    + "dni TEXT NOT NULL UNIQUE,"
-                    + "nombre TEXT NOT NULL,"
-                    + "apellido TEXT NOT NULL,"
-                    + "edad INTEGER NOT NULL CHECK (edad > 0 AND edad < 120),"
-                    + "telefono TEXT NOT NULL,"
-                    + "apodo TEXT NOT NULL DEFAULT '',"
-                    + "fecha_ingreso TEXT NOT NULL,"
-                    + "fecha_ingreso_iso TEXT NOT NULL,"
-                    + "fecha_vencimiento_iso TEXT DEFAULT NULL,"
-                    + "activo INTEGER NOT NULL DEFAULT 1,"
-                    + "creado_en TEXT NOT NULL"
-                    + ");");
-
-            // Migración segura si la tabla clientes existía antes de agregar
-            // fecha_vencimiento_iso
-            try {
-                stmt.execute("ALTER TABLE clientes ADD COLUMN fecha_vencimiento_iso TEXT DEFAULT NULL;");
-            } catch (SQLException ignored) {
-                // La columna ya existe
+    public static void inicializar() {
+        if (esquemaInicializado) {
+            return;
+        }
+        synchronized (INIT_LOCK) {
+            if (esquemaInicializado) {
+                return;
             }
-            stmt.execute("UPDATE clientes SET fecha_vencimiento_iso = date(fecha_ingreso_iso, '+1 month') "
-                    + "WHERE fecha_vencimiento_iso IS NULL OR TRIM(fecha_vencimiento_iso) = '';");
+            try (Connection conn = abrirConexionInterna();
+                    Statement stmt = conn.createStatement()) {
 
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(apellido, nombre);");
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_ingreso ON clientes(fecha_ingreso_iso);");
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_vencimiento ON clientes(fecha_vencimiento_iso);");
+                stmt.execute("PRAGMA journal_mode = WAL;");
 
-            // 3. Tabla de pagos mensuales de cuotas
-            stmt.execute("CREATE TABLE IF NOT EXISTS pagos_cuotas ("
-                    + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                    + "dni_cliente TEXT NOT NULL,"
-                    + "mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),"
-                    + "anio INTEGER NOT NULL,"
-                    + "monto REAL NOT NULL CHECK (monto >= 0),"
-                    + "metodo_pago TEXT NOT NULL DEFAULT 'Efectivo',"
-                    + "fecha_pago TEXT NOT NULL,"
-                    + "fecha_pago_iso TEXT NOT NULL,"
-                    + "observaciones TEXT NOT NULL DEFAULT '',"
-                    + "FOREIGN KEY (dni_cliente) REFERENCES clientes(dni) ON UPDATE CASCADE ON DELETE RESTRICT"
-                    + ");");
+                // 1. Tabla de administrador único
+                stmt.execute("CREATE TABLE IF NOT EXISTS administrador ("
+                        + "usuario TEXT PRIMARY KEY,"
+                        + "contrasena_hash TEXT NOT NULL,"
+                        + "fecha_actualizacion TEXT NOT NULL"
+                        + ");");
 
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_pagos_dni ON pagos_cuotas(dni_cliente);");
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_pagos_periodo ON pagos_cuotas(anio, mes);");
+                // 2. Tabla de clientes del club de boxeo
+                stmt.execute("CREATE TABLE IF NOT EXISTS clientes ("
+                        + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                        + "dni TEXT NOT NULL UNIQUE,"
+                        + "nombre TEXT NOT NULL,"
+                        + "apellido TEXT NOT NULL,"
+                        + "edad INTEGER NOT NULL CHECK (edad > 0 AND edad < 120),"
+                        + "telefono TEXT NOT NULL,"
+                        + "apodo TEXT NOT NULL DEFAULT '',"
+                        + "fecha_ingreso TEXT NOT NULL,"
+                        + "fecha_ingreso_iso TEXT NOT NULL,"
+                        + "fecha_vencimiento_iso TEXT DEFAULT NULL,"
+                        + "activo INTEGER NOT NULL DEFAULT 1,"
+                        + "creado_en TEXT NOT NULL"
+                        + ");");
 
-            // 4. Tabla de configuración general del club (ej: precio de la cuota)
-            stmt.execute("CREATE TABLE IF NOT EXISTS configuracion ("
-                    + "clave TEXT PRIMARY KEY,"
-                    + "valor TEXT NOT NULL"
-                    + ");");
-            stmt.execute("INSERT OR IGNORE INTO configuracion (clave, valor) VALUES ('" + CLAVE_PRECIO_CUOTA
-                    + "', '0');");
+                try {
+                    stmt.execute("ALTER TABLE clientes ADD COLUMN fecha_vencimiento_iso TEXT DEFAULT NULL;");
+                } catch (SQLException ignored) {
+                }
+                stmt.execute("UPDATE clientes SET fecha_vencimiento_iso = date(fecha_ingreso_iso, '+1 month') "
+                        + "WHERE fecha_vencimiento_iso IS NULL OR TRIM(fecha_vencimiento_iso) = '';");
 
-            asegurarAdminPorDefecto(conn);
-        } catch (SQLException e) {
-            ultimoError = e.getMessage();
-            System.err.println("Error al inicializar BaseDatosYguana: " + e.getMessage());
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(apellido, nombre);");
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_ingreso ON clientes(fecha_ingreso_iso);");
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_clientes_vencimiento ON clientes(fecha_vencimiento_iso);");
+
+                // 3. Tabla de pagos mensuales de cuotas
+                stmt.execute("CREATE TABLE IF NOT EXISTS pagos_cuotas ("
+                        + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                        + "dni_cliente TEXT NOT NULL,"
+                        + "mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),"
+                        + "anio INTEGER NOT NULL,"
+                        + "monto REAL NOT NULL CHECK (monto >= 0),"
+                        + "metodo_pago TEXT NOT NULL DEFAULT 'Efectivo',"
+                        + "fecha_pago TEXT NOT NULL,"
+                        + "fecha_pago_iso TEXT NOT NULL,"
+                        + "observaciones TEXT NOT NULL DEFAULT '',"
+                        + "FOREIGN KEY (dni_cliente) REFERENCES clientes(dni) ON UPDATE CASCADE ON DELETE RESTRICT"
+                        + ");");
+
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_pagos_dni ON pagos_cuotas(dni_cliente);");
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_pagos_periodo ON pagos_cuotas(anio, mes);");
+
+                // 4. Tabla de configuración general y metadatos de sincronización
+                stmt.execute("CREATE TABLE IF NOT EXISTS configuracion ("
+                        + "clave TEXT PRIMARY KEY,"
+                        + "valor TEXT NOT NULL"
+                        + ");");
+                stmt.execute("INSERT OR IGNORE INTO configuracion (clave, valor) VALUES ('" + CLAVE_PRECIO_CUOTA
+                        + "', '0');");
+
+                asegurarAdminPorDefecto(conn);
+                inicializarMetadatosSincronizacion(conn);
+            } catch (SQLException e) {
+                ultimoError = e.getMessage();
+                System.err.println("Error al inicializar BaseDatosYguana: " + e.getMessage());
+            }
+
+            SincronizadorNubeYguana.iniciarYRecuperarSiCorresponde();
+            esquemaInicializado = true;
+        }
+    }
+
+    private static void inicializarMetadatosSincronizacion(Connection conn) throws SQLException {
+        boolean tieneRev = false;
+        try (PreparedStatement ps = conn.prepareStatement("SELECT 1 FROM configuracion WHERE clave = ?")) {
+            ps.setString(1, SincronizadorNubeYguana.KEY_SYNC_REV);
+            try (ResultSet rs = ps.executeQuery()) {
+                tieneRev = rs.next();
+            }
+        }
+        if (!tieneRev) {
+            int cantClientes = 0;
+            try (Statement st = conn.createStatement();
+                    ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM clientes")) {
+                if (rs.next()) {
+                    cantClientes = rs.getInt(1);
+                }
+            }
+            // Si la base ya tenía clientes cargados (PC actual), marcarla lista para subir a la nube
+            String revInicial = cantClientes > 0 ? "1" : "0";
+            String pendInicial = cantClientes > 0 ? "1" : "0";
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT OR IGNORE INTO configuracion (clave, valor) VALUES (?, ?)")) {
+                ps.setString(1, SincronizadorNubeYguana.KEY_SYNC_REV);
+                ps.setString(2, revInicial);
+                ps.executeUpdate();
+                ps.setString(1, SincronizadorNubeYguana.KEY_SYNC_BASE);
+                ps.setString(2, "0");
+                ps.executeUpdate();
+                ps.setString(1, SincronizadorNubeYguana.KEY_SYNC_PEND);
+                ps.setString(2, pendInicial);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    private static void registrarCambioLocalEnConexion(Connection conn) throws SQLException {
+        long revActual = 0L;
+        try (PreparedStatement ps = conn.prepareStatement("SELECT valor FROM configuracion WHERE clave = ?")) {
+            ps.setString(1, SincronizadorNubeYguana.KEY_SYNC_REV);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    try {
+                        revActual = Long.parseLong(rs.getString(1).trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        String sqlMeta = "INSERT INTO configuracion (clave, valor) VALUES (?, ?) "
+                + "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor";
+        try (PreparedStatement ps = conn.prepareStatement(sqlMeta)) {
+            ps.setString(1, SincronizadorNubeYguana.KEY_SYNC_REV);
+            ps.setString(2, Long.toString(revActual + 1));
+            ps.executeUpdate();
+
+            ps.setString(1, SincronizadorNubeYguana.KEY_SYNC_PEND);
+            ps.setString(2, "1");
+            ps.executeUpdate();
         }
     }
 
@@ -177,8 +264,7 @@ public class BaseDatosYguana {
     // =========================================================================
 
     /**
-     * Precio vigente de la cuota mensual del club. Se guarda para uso futuro
-     * (todavía no se aplica a los pagos).
+     * Precio vigente de la cuota mensual del club (aplicado en altas y cobros).
      */
     public static double obtenerPrecioCuota() {
         inicializar();
@@ -202,15 +288,25 @@ public class BaseDatosYguana {
         inicializar();
         String sql = "INSERT INTO configuracion (clave, valor) VALUES (?, ?) "
                 + "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor";
-        try (Connection conn = getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, CLAVE_PRECIO_CUOTA);
-            ps.setString(2, Double.toString(nuevoPrecio));
-            ps.executeUpdate();
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, CLAVE_PRECIO_CUOTA);
+                ps.setString(2, Double.toString(nuevoPrecio));
+                ps.executeUpdate();
+                registrarCambioLocalEnConexion(conn);
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            } finally {
+                conn.setAutoCommit(true);
+            }
         } catch (SQLException e) {
             ultimoError = e.getMessage();
             throw e;
         }
+        SincronizadorNubeYguana.solicitarSincronizacionEnSegundoPlano();
     }
 
     /**
@@ -259,6 +355,7 @@ public class BaseDatosYguana {
                     psPagos.setString(2, dniViejo);
                     psPagos.executeUpdate();
                 }
+                registrarCambioLocalEnConexion(conn);
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -271,6 +368,7 @@ public class BaseDatosYguana {
                 conn.setAutoCommit(true);
             }
         }
+        SincronizadorNubeYguana.solicitarSincronizacionEnSegundoPlano();
         return obtenerClientePorDni(nuevo.getDni());
     }
 
@@ -295,6 +393,7 @@ public class BaseDatosYguana {
                     throw new ClienteNoEncontradoException(
                             "No se encontró ningún cliente con el DNI " + dniLimpio + ".");
                 }
+                registrarCambioLocalEnConexion(conn);
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -304,6 +403,7 @@ public class BaseDatosYguana {
                 conn.setAutoCommit(true);
             }
         }
+        SincronizadorNubeYguana.solicitarSincronizacionEnSegundoPlano();
         return pagosEliminados;
     }
 
@@ -351,17 +451,33 @@ public class BaseDatosYguana {
     public static boolean actualizarContrasenaAdmin(String usuario, String nuevaContrasena) {
         inicializar();
         String sql = "UPDATE administrador SET contrasena_hash = ?, fecha_actualizacion = ? WHERE UPPER(usuario) = UPPER(?)";
-        try (Connection conn = getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, PasswordHasher.hash(nuevaContrasena));
-            ps.setString(2, LocalDateTime.now().format(TS_FMT));
-            ps.setString(3, usuario.trim());
-            return ps.executeUpdate() > 0;
+        boolean actualizado = false;
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, PasswordHasher.hash(nuevaContrasena));
+                ps.setString(2, LocalDateTime.now().format(TS_FMT));
+                ps.setString(3, usuario.trim());
+                actualizado = ps.executeUpdate() > 0;
+                if (actualizado) {
+                    registrarCambioLocalEnConexion(conn);
+                }
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            } finally {
+                conn.setAutoCommit(true);
+            }
         } catch (SQLException e) {
             ultimoError = e.getMessage();
             System.err.println("Error al actualizar contraseña de administrador: " + e.getMessage());
             return false;
         }
+        if (actualizado) {
+            SincronizadorNubeYguana.solicitarSincronizacionEnSegundoPlano();
+        }
+        return actualizado;
     }
 
     // =========================================================================
@@ -419,6 +535,7 @@ public class BaseDatosYguana {
 
                 registrarPagoEnTransaccion(conn, cliente.getDni(), cliente.getFechaIngreso(), precioVigente,
                         "Cuota inicial hasta " + cliente.getFechaVencimientoFormateada());
+                registrarCambioLocalEnConexion(conn);
 
                 conn.commit();
             } catch (SQLException e) {
@@ -434,6 +551,7 @@ public class BaseDatosYguana {
             }
             throw e;
         }
+        SincronizadorNubeYguana.solicitarSincronizacionEnSegundoPlano();
     }
 
     public static ClienteBoxeo obtenerClientePorDni(String dni) {
@@ -596,6 +714,7 @@ public class BaseDatosYguana {
 
                 registrarPagoEnTransaccion(conn, existente.getDni(), hoy, precioVigente,
                         "Cuota mensual acreditada hasta " + nuevoVencFmt);
+                registrarCambioLocalEnConexion(conn);
 
                 conn.commit();
             } catch (SQLException ex) {
@@ -606,6 +725,7 @@ public class BaseDatosYguana {
             }
         }
 
+        SincronizadorNubeYguana.solicitarSincronizacionEnSegundoPlano();
         return obtenerClientePorDni(existente.getDni());
     }
 
