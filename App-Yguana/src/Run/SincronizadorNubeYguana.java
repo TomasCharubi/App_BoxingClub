@@ -1042,7 +1042,33 @@ public final class SincronizadorNubeYguana {
         if (estaNubeConfigurada()) {
             boolean ok = sincronizarAhora();
             System.out.println("Resultado sincronización: " + (ok ? "EXITOSO" : "FALLÓ"));
+            if (ok) {
+                imprimirResumenEnVivoDesdeNube();
+            }
         }
         System.out.println("Estado: " + getUltimoEstadoSincronizacion());
+    }
+
+    private static void imprimirResumenEnVivoDesdeNube() {
+        try (Connection conn = abrirConexionNube()) {
+            long rev = obtenerRevisionRemota(conn);
+            InstantaneaDatos nube = leerInstantaneaRemota(conn, rev);
+            System.out.println("\n=== DATOS LEÍDOS EN VIVO DESDE TIDB CLOUD (yguana_boxing) ===");
+            System.out.println("Revisión en nube : " + rev);
+            System.out.println("Precio de cuota  : $" + nube.configPublica.getOrDefault("precio_cuota", "0"));
+            System.out.println("Socios en nube   : " + nube.clientes.size());
+            for (RegCliente c : nube.clientes) {
+                System.out.println("  • DNI " + c.dni + " | " + c.nombre + " " + c.apellido
+                        + " | Ingreso: " + c.fechaIngreso + " | Vence: " + c.fechaVencIso);
+            }
+            System.out.println("Pagos en nube    : " + nube.pagos.size());
+            for (RegPago p : nube.pagos) {
+                System.out.println("  • DNI " + p.dniCliente + " | $" + p.monto
+                        + " | Fecha: " + p.fechaPago + " | " + p.observaciones);
+            }
+            System.out.println("=============================================================\n");
+        } catch (Exception e) {
+            System.err.println("No se pudo leer resumen en vivo desde TiDB Cloud: " + e.getMessage());
+        }
     }
 }
