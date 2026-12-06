@@ -13,14 +13,14 @@ DefaultGroupName=Yguana Boxing Club
 OutputDir=.\Instalador
 OutputBaseFilename=Instalar_Yguana_Boxing_Club
 
-; Opciones de compresión óptima x64
+; Compatible con Windows de 32 bits y 64 bits (Windows 10 / LTSC 2021 / 11)
 Compression=lzma2/ultra64
 SolidCompression=yes
-ArchitecturesAllowed=x64
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x86compatible x64compatible
 
-; Privilegios requeridos para instalar en Archivos de Programa
-PrivilegesRequired=admin
+; Funciona incluso en PCs sin permisos de Administrador (LTSC/oficina)
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 
 ; Ícono oficial de Yguana Boxing Club
 SetupIconFile=yguana_icono.ico

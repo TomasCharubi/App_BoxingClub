@@ -11,17 +11,20 @@ Write-Host "==========================================================" -Foregro
 Write-Host "   ARMANDO SISTEMA E INSTALADOR - YGUANA BOXING CLUB      " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green
 
-# 1. Localizar herramientas del JDK (javac, jar, jpackage)
+# 1. Localizar herramientas del JDK (javac, jar) y compilador nativo Windows x86 (csc.exe)
 $javacCmd = Get-Command javac.exe -ErrorAction SilentlyContinue
 if (-not $javacCmd) {
     throw "No se encontro javac.exe en el PATH. Verifica que JDK 17+ este instalado."
 }
-$jdkBin   = Split-Path -Parent $javacCmd.Source
-$jarExe   = Join-Path $jdkBin "jar.exe"
-$jpackExe = Join-Path $jdkBin "jpackage.exe"
+$jdkBin = Split-Path -Parent $javacCmd.Source
+$jarExe = Join-Path $jdkBin "jar.exe"
+$cscExe = "C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+if (-not (Test-Path $cscExe)) {
+    throw "No se encontro csc.exe en .NET Framework 4."
+}
 
-# 2. Clean & Build completo de las fuentes Java
-Write-Host "`n[1/4] Compilando codigo fuente Java desde cero (Clean & Build)..." -ForegroundColor Cyan
+# 2. Clean & Build completo en Java 17 (compatible con runtime 32 bits y 64 bits)
+Write-Host "`n[1/4] Compilando codigo fuente Java 17 desde cero (Clean & Build)..." -ForegroundColor Cyan
 $cleanClasses = Join-Path $appDir "build\clean_jar_classes"
 if (Test-Path $cleanClasses) {
     Remove-Item $cleanClasses -Recurse -Force
@@ -30,12 +33,11 @@ New-Item -ItemType Directory $cleanClasses -Force | Out-Null
 
 $javaFiles = Get-ChildItem (Join-Path $appDir "src") -Recurse -Filter "*.java" | ForEach-Object { $_.FullName }
 $cpLibs    = (Join-Path $appDir "lib\*")
-& $javacCmd.Source -encoding UTF-8 -proc:none -d $cleanClasses -cp $cpLibs $javaFiles
+& $javacCmd.Source --release 17 -encoding UTF-8 -proc:none -d $cleanClasses -cp $cpLibs $javaFiles
 if ($LASTEXITCODE -ne 0) {
     throw "Error al compilar el codigo fuente Java."
 }
 
-# Copiar imagenes oficiales y configuracion de nube (si existe)
 $destImagenes = Join-Path $cleanClasses "Imagenes"
 New-Item -ItemType Directory $destImagenes -Force | Out-Null
 Copy-Item (Join-Path $appDir "src\Imagenes\*") $destImagenes -Force
@@ -45,7 +47,6 @@ if (Test-Path $cloudProps) {
     Copy-Item $cloudProps (Join-Path $cleanClasses "yguana_cloud.properties") -Force
 }
 
-# Sincronizar tambien las carpetas del IDE (target/classes, out, build/classes, bin)
 foreach ($ideOut in @(
     (Join-Path $rootDir "target\classes"),
     (Join-Path $appDir  "out"),
@@ -72,7 +73,6 @@ if ($LASTEXITCODE -ne 0) {
     throw "Error al crear YguanaBoxingClub.jar."
 }
 
-# Copiar unicamente las librerias necesarias de ejecucion (sin ProGuard ni JUnit)
 foreach ($libName in @("flatlaf-3.6.jar", "jl1.0.1.jar", "sqlite-jdbc.jar", "mysql-connector-j-9.3.0.jar")) {
     Copy-Item (Join-Path $appDir "lib\$libName") (Join-Path $stagingDir "lib\$libName") -Force
 }
@@ -80,71 +80,51 @@ if (Test-Path $cloudProps) {
     Copy-Item $cloudProps (Join-Path $stagingDir "yguana_cloud.properties") -Force
 }
 
-# 4. Generar o actualizar la imagen nativa de aplicacion (YguanaBoxingClub.exe + runtime)
+# 4. Armar paquete universal (32 bits y 64 bits) con JRE 17 x86 integrado
 $distRoot   = Join-Path $appDir "build_installer"
 $bundleDir  = Join-Path $distRoot "YguanaBoxingClub"
+$appSubDir  = Join-Path $bundleDir "app"
+$runtimeDir = Join-Path $bundleDir "runtime"
 $bundleExe  = Join-Path $bundleDir "YguanaBoxingClub.exe"
 $iconFile   = Join-Path $appDir "yguana_icono.ico"
-
-if ($RebuildRuntime -or -not (Test-Path $bundleExe)) {
-    Write-Host "[3/4] Generando ejecutable nativo YguanaBoxingClub.exe y runtime Java integrado (jpackage)..." -ForegroundColor Cyan
-    if (Test-Path $bundleDir) {
-        Remove-Item $bundleDir -Recurse -Force
-    }
-    New-Item -ItemType Directory $distRoot -Force | Out-Null
-    & attrib -R $distRoot 2>$null
-
-    $tempJpack = Join-Path $appDir ("build\jpack_tmp_" + [guid]::NewGuid().ToString("N").Substring(0, 8))
-
-    $modulos = "java.base,java.datatransfer,java.desktop,java.logging,java.management,java.naming,java.prefs,java.scripting,java.sql,java.sql.rowset,java.transaction.xa,java.xml,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.crypto.mscapi,jdk.localedata,jdk.unsupported,jdk.unsupported.desktop"
-
-    try {
-        & $jpackExe `
-            --type app-image `
-            --dest $distRoot `
-            --temp $tempJpack `
-            --name "YguanaBoxingClub" `
-            --input $stagingDir `
-            --main-jar "YguanaBoxingClub.jar" `
-            --main-class "Run.Clase_principal" `
-            --icon $iconFile `
-            --app-version "1.0" `
-            --vendor "Yguana Boxing Club" `
-            --java-options "-Dsun.java2d.d3d=false" `
-            --add-modules $modulos
-        if ($LASTEXITCODE -ne 0) {
-            throw "Error al ejecutar jpackage."
-        }
-    } finally {
-        if (Test-Path $tempJpack) {
-            Remove-Item $tempJpack -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    }
-} else {
-    Write-Host "[3/4] Actualizando JAR, librerias y configuracion de nube en YguanaBoxingClub\app..." -ForegroundColor Cyan
-    $appSubDir = Join-Path $bundleDir "app"
-    New-Item -ItemType Directory (Join-Path $appSubDir "lib") -Force | Out-Null
-    Copy-Item $jarFile (Join-Path $appSubDir "YguanaBoxingClub.jar") -Force
-    Copy-Item (Join-Path $stagingDir "lib\*") (Join-Path $appSubDir "lib\") -Force
-    if (Test-Path $cloudProps) {
-        Copy-Item $cloudProps (Join-Path $appSubDir "yguana_cloud.properties") -Force
+$jre32Dir = Join-Path $appDir "build\jre17_x86"
+if (-not (Test-Path (Join-Path $jre32Dir "bin\javaw.exe"))) {
+    $altJre = Get-ChildItem (Join-Path $appDir "build") -Directory -Filter "jdk-17*" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($altJre -and (Test-Path (Join-Path $altJre.FullName "bin\javaw.exe"))) {
+        $jre32Dir = $altJre.FullName
     }
 }
 
-# Asegurar que YguanaBoxingClub.cfg declare explicitamente las 4 librerias en app.classpath
-$cfgFile = Join-Path $bundleDir "app\YguanaBoxingClub.cfg"
-if (Test-Path $cfgFile) {
-    $cfgTxt = [System.IO.File]::ReadAllText($cfgFile)
-    foreach ($libRel in @('lib\flatlaf-3.6.jar', 'lib\jl1.0.1.jar', 'lib\sqlite-jdbc.jar', 'lib\mysql-connector-j-9.3.0.jar')) {
-        $entry = "app.classpath=`$APPDIR\$libRel"
-        if ($cfgTxt -notlike "*$libRel*") {
-            $cfgTxt = $cfgTxt -replace "(app\.mainclass=)", "$entry`r`n`$1"
-        }
+Write-Host "[3/4] Generando lanzador universal YguanaBoxingClub.exe + JRE 17 (32/64 bits)..." -ForegroundColor Cyan
+if ($RebuildRuntime -or -not (Test-Path (Join-Path $runtimeDir "bin\javaw.exe"))) {
+    if (-not (Test-Path (Join-Path $jre32Dir "bin\javaw.exe"))) {
+        throw "Falta el runtime 32 bits en App-Yguana\build\jre17_x86."
     }
-    [System.IO.File]::WriteAllText($cfgFile, $cfgTxt, [System.Text.UTF8Encoding]::new($false))
+    New-Item -ItemType Directory $runtimeDir -Force | Out-Null
+    robocopy $jre32Dir $runtimeDir /MIR /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+    if ($LASTEXITCODE -gt 7) {
+        throw "Error copiando runtime Java 17 x86 (robocopy exit $LASTEXITCODE)."
+    }
 }
 
-# 5. Compilar el instalador final (.exe) con Inno Setup si esta instalado
+New-Item -ItemType Directory (Join-Path $appSubDir "lib") -Force | Out-Null
+Copy-Item $jarFile (Join-Path $appSubDir "YguanaBoxingClub.jar") -Force
+Copy-Item (Join-Path $stagingDir "lib\*") (Join-Path $appSubDir "lib\") -Force
+if (Test-Path $cloudProps) {
+    Copy-Item $cloudProps (Join-Path $appSubDir "yguana_cloud.properties") -Force
+}
+
+$launcherCs = Join-Path $appDir "launcher\YguanaLauncher.cs"
+if (Test-Path $bundleExe) {
+    & attrib -R $bundleExe 2>$null
+    Remove-Item $bundleExe -Force -ErrorAction SilentlyContinue
+}
+& $cscExe /nologo /target:winexe /platform:x86 /optimize+ "/win32icon:$iconFile" "/out:$bundleExe" /r:System.Windows.Forms.dll $launcherCs
+if ($LASTEXITCODE -ne 0) {
+    throw "Error al compilar lanzador YguanaBoxingClub.exe."
+}
+
+# 5. Compilar el instalador final (.exe) con Inno Setup
 if (-not $SkipInnoSetup) {
     $isccCandidatos = @(
         "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
@@ -154,7 +134,7 @@ if (-not $SkipInnoSetup) {
     $iscc = $isccCandidatos | Where-Object { Test-Path $_ } | Select-Object -First 1
 
     if ($iscc) {
-        Write-Host "[4/4] Compilando instalador final con Inno Setup..." -ForegroundColor Cyan
+        Write-Host "[4/4] Compilando instalador universal con Inno Setup..." -ForegroundColor Cyan
         $issFile = Join-Path $appDir "installer.iss"
         & $iscc $issFile
         if ($LASTEXITCODE -ne 0) {
@@ -163,7 +143,7 @@ if (-not $SkipInnoSetup) {
         $outExe = Join-Path $appDir "Instalador\Instalar_Yguana_Boxing_Club.exe"
         $tamMb  = [math]::Round((Get-Item $outExe).Length / 1MB, 2)
         Write-Host "`n==========================================================" -ForegroundColor Green
-        Write-Host " [LISTO] INSTALADOR GENERADO CON EXITO ($tamMb MB):" -ForegroundColor Green
+        Write-Host " [LISTO] INSTALADOR UNIVERSAL GENERADO ($tamMb MB):" -ForegroundColor Green
         Write-Host " $outExe" -ForegroundColor Yellow
         Write-Host "==========================================================" -ForegroundColor Green
     } else {
